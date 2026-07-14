@@ -1,0 +1,2 @@
+include src/mojogp_cuda_sm89/*.so
+prune src/mojogp_cuda_sm89/isolated_engine_loads

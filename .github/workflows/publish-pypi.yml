@@ -1,0 +1,264 @@
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      package-set:
+        description: "Package batch to publish"
+        required: true
+        default: all
+        type: choice
+        options:
+          - group1
+          - group2
+          - group3
+          - all
+      release_confirmation:
+        description: "Type publish-pypi-0.26.7.0 to publish immutable packages"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  guard-pypi-branch:
+    name: Guard PyPI branch
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Require public release branch
+        run: |
+          set -euo pipefail
+          ref_name="${GITHUB_REF_NAME}"
+          case "$ref_name" in
+            release/*) ;;
+            *)
+              echo "PyPI publishing must run from a release/* branch, not '${ref_name}'."
+              exit 1
+              ;;
+          esac
+          if [ "$ref_name" = "main" ] || [ "$ref_name" = "dev" ]; then
+            echo "Package publishing must use a release/* branch, not '${ref_name}'."
+            exit 1
+          fi
+          if [ "${{ inputs.release_confirmation }}" != "publish-pypi-0.26.7.0" ]; then
+            echo "PyPI publishing requires explicit release confirmation."
+            exit 1
+          fi
+
+  build:
+    name: Build PyPI distributions
+    needs: guard-pypi-branch
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packaging tools
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build distributions
+        run: |
+          set -euo pipefail
+          mkdir -p dist/mojogp
+          python -m build --outdir dist/mojogp
+          for target in sm75 sm80 sm86 sm89 sm90 sm100 sm120; do
+            package="mojogp-cuda-${target}"
+            mkdir -p "dist/${package}"
+            python -m build --outdir "dist/${package}" "accelerator_packages/${target}"
+          done
+
+      - name: Check distributions
+        run: python -m twine check dist/*/*
+
+      - name: Upload distribution artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-mojogp:
+    name: Publish mojogp to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group1' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-mojogp
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp/
+
+  publish-sm75:
+    name: Publish mojogp-cuda-sm75 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group1' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm75
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm75 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm75/
+
+  publish-sm80:
+    name: Publish mojogp-cuda-sm80 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group1' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm80
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm80 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm80/
+
+  publish-sm86:
+    name: Publish mojogp-cuda-sm86 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group2' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm86
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm86 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm86/
+
+  publish-sm89:
+    name: Publish mojogp-cuda-sm89 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group2' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm89
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm89 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm89/
+
+  publish-sm90:
+    name: Publish mojogp-cuda-sm90 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group2' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm90
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm90 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm90/
+
+  publish-sm100:
+    name: Publish mojogp-cuda-sm100 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group3' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm100
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm100 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm100/
+
+  publish-sm120:
+    name: Publish mojogp-cuda-sm120 to PyPI
+    needs: build
+    if: ${{ github.event.inputs.package-set == 'group3' || github.event.inputs.package-set == 'all' }}
+    runs-on: ubuntu-22.04
+    environment: pypi-cuda-sm120
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: mojogp-0.26.7.0-dist
+          path: dist
+
+      - name: Publish mojogp-cuda-sm120 to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/mojogp-cuda-sm120/
