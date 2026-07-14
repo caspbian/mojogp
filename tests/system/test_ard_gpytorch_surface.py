@@ -17,10 +17,17 @@ from tests.shared.benchmarking.environment import (
     requires_cuda,
     assert_gpu_available,
     assert_gpu_was_used,
+    skip_gpytorch_comparator_if_xsmall_over_vram,
 )
 from tests.shared.benchmarking.result_types import BenchmarkResult
 from tests.shared.benchmarking.metrics import compute_all_accuracy_metrics
-from tests.shared.benchmarking.mojogp_runners import train_mojogp_ard, predict_mojogp_ard
+from tests.shared.benchmarking.mojogp_runners import (
+    predict_mojogp_ard,
+    release_mojogp_result,
+    train_mojogp_ard,
+)
+from tests.shared.subprocess_harness import is_isolated_subprocess_child
+from tests.system.gpytorch_reference_subprocess import run_gpytorch_reference_case
 
 import torch
 import gpytorch
@@ -402,10 +409,51 @@ class TestARDPredictionAccuracy:
         seed: int = 42,
     ) -> ARDComparisonResult:
         """Run side-by-side ARD comparison of MojoGP vs GPyTorch."""
+        if not is_isolated_subprocess_child():
+            payload = run_gpytorch_reference_case(
+                payload={
+                    "case": "ard_comparison",
+                    "kernel": kernel,
+                    "n_train": n_train,
+                    "n_test": n_test,
+                    "d": d,
+                    "relevant_dims": relevant_dims,
+                    "n_iterations": n_iterations,
+                    "lr": lr,
+                    "seed": seed,
+                },
+                timeout=900,
+            )
+            for key in (
+                "mojo_lengthscales",
+                "gpy_lengthscales",
+                "true_lengthscales",
+                "mojo_mean",
+                "mojo_var",
+                "gpy_mean",
+                "gpy_var",
+                "y_test",
+            ):
+                payload[key] = np.asarray(payload[key], dtype=np.float32)
+            return ARDComparisonResult(**payload)
+
         print(f"\n  Generating ARD data (d={d}, relevant={relevant_dims})...")
         X_train, X_test, y_train, y_test, true_lengthscales = self._generate_ard_data(
             n_train, n_test, d, relevant_dims, kernel, seed
         )
+
+        print(f"  Training GPyTorch ARD ({kernel})...")
+        gpy_model, gpy_ls, gpy_time = self._train_gpytorch_ard(
+            X_train, y_train, kernel, n_iterations, lr, seed
+        )
+        gpy_mean, gpy_var = self._predict_gpytorch_ard(gpy_model, X_test)
+        del gpy_model
+        import gc
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
 
         print(f"  Training MojoGP ARD ({kernel})...")
         mojo_result, mojo_ls, mojo_time = self._train_mojogp_ard(
@@ -414,12 +462,7 @@ class TestARDPredictionAccuracy:
         mojo_mean, mojo_var = self._predict_mojogp_ard(
             mojo_result, X_train, y_train, X_test
         )
-
-        print(f"  Training GPyTorch ARD ({kernel})...")
-        gpy_model, gpy_ls, gpy_time = self._train_gpytorch_ard(
-            X_train, y_train, kernel, n_iterations, lr, seed
-        )
-        gpy_mean, gpy_var = self._predict_gpytorch_ard(gpy_model, X_test)
+        release_mojogp_result(mojo_result)
 
         mojo_rmse = float(np.sqrt(np.mean((mojo_mean - y_test) ** 2)))
         gpy_rmse = float(np.sqrt(np.mean((gpy_mean - y_test) ** 2)))
@@ -549,6 +592,7 @@ class TestARDPredictionAccuracy:
     ):
         """Full ARD prediction accuracy test."""
         assert_gpu_available()
+        skip_gpytorch_comparator_if_xsmall_over_vram(n_train)
 
         print(
             f"\n=== ARD Accuracy: {kernel}, n={n_train}, d={d}, rel={relevant_dims} ==="

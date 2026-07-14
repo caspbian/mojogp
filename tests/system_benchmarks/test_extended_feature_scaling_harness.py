@@ -476,6 +476,7 @@ def _run_lmc(
 @pytest.mark.speed
 @pytest.mark.memory
 @pytest.mark.accuracy
+@pytest.mark.release_candidate
 @requires_cuda
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_extended_feature_scaling(results_dir, method: str):

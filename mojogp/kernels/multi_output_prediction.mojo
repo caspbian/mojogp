@@ -15,10 +15,10 @@ where:
 - var_rotated_s(x*) is the single-output predictive variance for sub-problem s
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import sqrt
 
 from .constants import float_dtype, PI, KERNEL_TYPE_LINEAR, KERNEL_TYPE_POLYNOMIAL
 from .matvec_provider import MaterializedProvider
@@ -60,7 +60,7 @@ struct MultiOutputPredictionResult:
     var num_tasks: Int
     var has_variance: Bool
     
-    fn __init__(
+    def __init__(
         out self,
         mean: HostBuffer[float_dtype],
         variance: HostBuffer[float_dtype],
@@ -79,7 +79,7 @@ struct MultiOutputPredictionResult:
 # GPU Kernels
 # =============================================================================
 
-fn kernel_unrotate_predictions(
+def kernel_unrotate_predictions(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     rotated_ptr: UnsafePointer[Float32, MutAnyOrigin],
     Q_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -98,13 +98,13 @@ fn kernel_unrotate_predictions(
         T: Number of tasks
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(m * T)
+    var total = Int(m * T)
     
     if idx >= total:
         return
     
-    var i = Int(idx // UInt(T))  # Test point index
-    var t = Int(idx % UInt(T))   # Task index
+    var i = Int(idx // Int(T))  # Test point index
+    var t = Int(idx % Int(T))   # Task index
     
     var sum_val = Float32(0.0)
     for s in range(T):
@@ -115,7 +115,7 @@ fn kernel_unrotate_predictions(
     out_ptr[idx] = sum_val
 
 
-fn kernel_unrotate_variance(
+def kernel_unrotate_variance(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     rotated_var_ptr: UnsafePointer[Float32, MutAnyOrigin],
     Q_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -134,13 +134,13 @@ fn kernel_unrotate_variance(
         T: Number of tasks
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(m * T)
+    var total = Int(m * T)
     
     if idx >= total:
         return
     
-    var i = Int(idx // UInt(T))  # Test point index
-    var t = Int(idx % UInt(T))   # Task index
+    var i = Int(idx // Int(T))  # Test point index
+    var t = Int(idx % Int(T))   # Task index
     
     var sum_val = Float32(0.0)
     for s in range(T):
@@ -150,7 +150,7 @@ fn kernel_unrotate_variance(
     out_ptr[idx] = sum_val
 
 
-fn kernel_write_column(
+def kernel_write_column(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [m × T] row-major
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [m] source column
     col_idx: Int,     # which column to write
@@ -164,12 +164,12 @@ fn kernel_write_column(
     Row-major layout: dst[i, col_idx] = dst_ptr[i * T + col_idx]
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(m):
+    if idx >= Int(m):
         return
     dst_ptr[Int(idx) * T + col_idx] = src_ptr[idx]
 
 
-fn kernel_scale_mean_by_effective_scale(
+def kernel_scale_mean_by_effective_scale(
     mean_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scales_ptr: UnsafePointer[Float32, MutAnyOrigin],
     m: Int,
@@ -186,12 +186,12 @@ fn kernel_scale_mean_by_effective_scale(
         T: Number of tasks
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(m * T)
+    var total = Int(m * T)
     
     if idx >= total:
         return
     
-    var t = Int(idx % UInt(T))  # Task index
+    var t = Int(idx % Int(T))  # Task index
     mean_ptr[idx] *= scales_ptr[t]
 
 
@@ -199,7 +199,7 @@ fn kernel_scale_mean_by_effective_scale(
 # Mean Prediction
 # =============================================================================
 
-fn predict_mean_multi_output(
+def predict_mean_multi_output(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -215,7 +215,7 @@ fn predict_mean_multi_output(
     outputscale: Float32,
     noise: Float32,
     use_ard: Bool = False,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
 ) raises -> HostBuffer[float_dtype]:
     """Predict mean for multi-output GP.
     
@@ -365,7 +365,7 @@ fn predict_mean_multi_output(
 # Helper: Compute k(x*, x*) for a test point
 # =============================================================================
 
-fn compute_k_star_star(
+def compute_k_star_star(
     x_test_host: HostBuffer[float_dtype],
     j: Int,
     dim: Int,
@@ -401,7 +401,7 @@ fn compute_k_star_star(
 # Variance Prediction (Exact via CG)
 # =============================================================================
 
-fn predict_variance_exact_multi_output(
+def predict_variance_exact_multi_output(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -419,7 +419,7 @@ fn predict_variance_exact_multi_output(
     cg_tol: Float32 = Float32(1e-3),
     precond_rank: Int = 15,
     use_ard: Bool = False,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
 ) raises -> HostBuffer[float_dtype]:
     """Predict variance for multi-output GP using exact CG solve.
     
@@ -591,7 +591,7 @@ fn predict_variance_exact_multi_output(
 # Variance Prediction (LOVE — inline Lanczos + variance per sub-problem)
 # =============================================================================
 
-fn predict_variance_love_multi_output_inline(
+def predict_variance_love_multi_output_inline(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -606,7 +606,7 @@ fn predict_variance_love_multi_output_inline(
     outputscale: Float32,
     noise: Float32,
     use_ard: Bool = False,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     lanczos_iter: Int = 20,
 ) raises -> HostBuffer[float_dtype]:
     """Predict variance for multi-output GP using LOVE (fast low-rank approximation).
@@ -752,7 +752,7 @@ fn predict_variance_love_multi_output_inline(
 # Combined Prediction
 # =============================================================================
 
-fn predict_multi_output(
+def predict_multi_output(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -769,7 +769,7 @@ fn predict_multi_output(
     noise: Float32,
     compute_variance: Bool = True,
     use_ard: Bool = False,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     variance_method: Int = 0,
 ) raises -> MultiOutputPredictionResult:
     """Predict mean and variance for multi-output GP.
@@ -890,7 +890,7 @@ fn predict_multi_output(
 # =============================================================================
 
 
-fn predict_mean_multi_output_lmc(
+def predict_mean_multi_output_lmc(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -991,7 +991,7 @@ fn predict_mean_multi_output_lmc(
         if use_ard:
             # Set per-dimension lengthscales for this latent
             provider.update_hyperparams_ard(
-                lengthscales_host.unsafe_ptr().offset(s * dim),
+                ((lengthscales_host.unsafe_ptr()) + (s * dim)),
                 outputscale,
                 Float32(0.0),  # noise=0 for cross-covariance
             )
@@ -1049,7 +1049,7 @@ fn predict_mean_multi_output_lmc(
     return mean_host
 
 
-fn predict_variance_lmc(
+def predict_variance_lmc(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -1158,7 +1158,7 @@ fn predict_variance_lmc(
         if use_ard:
             # Set per-dimension lengthscales for this latent
             provider.update_hyperparams_ard(
-                lengthscales_host.unsafe_ptr().offset(s * dim),
+                ((lengthscales_host.unsafe_ptr()) + (s * dim)),
                 outputscale,
                 noise,
             )
@@ -1248,7 +1248,7 @@ fn predict_variance_lmc(
     return variance_host
 
 
-fn predict_multi_output_lmc(
+def predict_multi_output_lmc(
     ctx: DeviceContext,
     x_train_device: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host: HostBuffer[float_dtype],
@@ -1333,7 +1333,7 @@ fn predict_multi_output_lmc(
 # Composite Kernel Multi-Output Prediction
 # =============================================================================
 
-fn predict_multi_output_composite[DIM: Int, K: ComposableKernel](
+def predict_multi_output_composite[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     x_train_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_test_host_ptr: UnsafePointer[Float32, MutAnyOrigin],

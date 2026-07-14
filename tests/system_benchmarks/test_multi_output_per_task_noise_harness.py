@@ -78,32 +78,15 @@ def _safe_average(values: list[float]) -> float:
 
 def _timing_payload(iter_times_ms) -> dict[str, object]:
     if iter_times_ms is None:
-        return {
-            "iter_times_ms": None,
-            "iter_time_min_ms": None,
-            "iter_time_q25_ms": None,
-            "iter_time_mean_ms": None,
-            "iter_time_median_ms": None,
-            "iter_time_q75_ms": None,
-            "iter_time_max_ms": None,
-            "iter_time_p5_ms": None,
-            "iter_time_p95_ms": None,
-        }
+        raise ValueError("Benchmark results must include direct per-iteration timings")
     values = np.asarray(iter_times_ms, dtype=np.float64)
     if values.size == 0:
-        return {
-            "iter_times_ms": [],
-            "iter_time_min_ms": 0.0,
-            "iter_time_q25_ms": 0.0,
-            "iter_time_mean_ms": 0.0,
-            "iter_time_median_ms": 0.0,
-            "iter_time_q75_ms": 0.0,
-            "iter_time_max_ms": 0.0,
-            "iter_time_p5_ms": 0.0,
-            "iter_time_p95_ms": 0.0,
-        }
+        raise ValueError("Benchmark direct per-iteration timings must be non-empty")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Benchmark direct per-iteration timings must be finite")
     return {
         "iter_times_ms": values.tolist(),
+        "iter_timing_quality": "direct_per_iteration",
         "iter_time_min_ms": float(np.min(values)),
         "iter_time_q25_ms": float(np.percentile(values, 25)),
         "iter_time_mean_ms": float(np.mean(values)),
@@ -596,11 +579,7 @@ class TestMultiOutputPerTaskNoise:
         ]
 
         timing_payload = _timing_payload(getattr(result, "iter_times_ms", None))
-        iter_timing_quality = (
-            "direct_per_iteration"
-            if timing_payload["iter_times_ms"] is not None
-            else "derived_total_div_iterations"
-        )
+        iter_timing_quality = str(timing_payload["iter_timing_quality"])
         speed = SpeedResult(
             training_time_s=training_time_s,
             prediction_mean_time_s=prediction_mean_time_s,
@@ -611,11 +590,7 @@ class TestMultiOutputPerTaskNoise:
             iterations_run=int(result.iterations),
             max_iterations=max_iterations,
             early_stopped=int(result.iterations) < max_iterations,
-            ms_per_iteration=float(
-                timing_payload["iter_time_median_ms"]
-                if timing_payload["iter_time_median_ms"] is not None
-                else (training_time_s / max(int(result.iterations), 1)) * 1000.0
-            ),
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
             iter_time_min_ms=timing_payload["iter_time_min_ms"],
             iter_time_q25_ms=timing_payload["iter_time_q25_ms"],
             iter_time_mean_ms=timing_payload["iter_time_mean_ms"],

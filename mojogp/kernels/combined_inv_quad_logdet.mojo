@@ -19,13 +19,13 @@ Types and GPU kernels are in separate modules:
 Reference: GPyTorch's LinearCG implementation
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.primitives.warp import sum as warp_sum
-from gpu.globals import WARP_SIZE
-from memory import UnsafePointer
-from math import sqrt, log, isnan, isinf
-from random import random_float64
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.primitives.warp import sum as warp_sum
+from std.gpu.globals import WARP_SIZE
+from std.memory import UnsafePointer
+from std.math import sqrt, log, isnan, isinf
+from std.random import random_float64
 
 
 from .cg_solver import (
@@ -51,8 +51,8 @@ from .lanczos import compute_logdet_from_tridiag_batched
 from .pivoted_cholesky import PivotedCholeskyPrecond, build_pivoted_cholesky_precond_gpu, build_pivoted_cholesky_precond_unified, apply_pivoted_cholesky_precond, apply_pivoted_cholesky_precond_gpu, compute_precond_log_det, sample_from_preconditioner_gpu, sample_from_preconditioner_gpu_pooled, normalize_columns_gpu, kernel_generate_rademacher, kernel_gpu_gaussian
 from .generic_matvec import kernel_fused_gradient_only_ard
 from .kernel_functions import rbf_fused_gradient_ard, matern_fused_gradient_ard
-from gpu.profiler import ProfileBlock
-from time import perf_counter_ns
+from .profiler_compat import ProfileBlock
+from std.time import perf_counter_ns
 from .constants import PROFILING
 
 # Re-export types from bbmm_types so existing importers don't break
@@ -78,7 +78,7 @@ alias PI = Float32(3.14159265358979323846)
 # Unified CG Solver with GradientProvider Trait
 # =============================================================================
 
-fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
+def batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
     provider: P,
     rhs_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -234,7 +234,7 @@ fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
             # Dummy block — real profiling below
             pass
         
-        var t_matvec_start = perf_counter_ns() if profile_this_iter else UInt(0)
+        var t_matvec_start = perf_counter_ns() if profile_this_iter else Int(0)
         provider.forward_matvec(Ap.unsafe_ptr(), p.unsafe_ptr(), num_cols)
         if profile_this_iter:
             ctx.synchronize()
@@ -263,7 +263,7 @@ fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
         
         # z = P^{-1} @ r when preconditioning is enabled.  Otherwise keep the
         # no-preconditioner route on r directly to avoid a full-buffer copy.
-        var t_precond_start = perf_counter_ns() if profile_this_iter else UInt(0)
+        var t_precond_start = perf_counter_ns() if profile_this_iter else Int(0)
         if use_preconditioner:
             precond.apply_precond(ctx, r.unsafe_ptr(), z.unsafe_ptr(), n, num_cols, sync=False)
         if profile_this_iter:
@@ -309,7 +309,7 @@ fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
         if profile_this_iter:
             ctx.synchronize()
             var t_rest_end = perf_counter_ns()
-            print("@ CG_iter" + String(iter) + "_dots_updates", -Int(t_rest_end - (t_precond_start if t_precond_start > UInt(0) else t_matvec_start)))
+            print("@ CG_iter" + String(iter) + "_dots_updates", -Int(t_rest_end - (t_precond_start if t_precond_start > Int(0) else t_matvec_start)))
         
         # Store alpha and beta for tridiagonal construction
         if iter < max_tridiag_iter:
@@ -421,6 +421,8 @@ fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
             # GPyTorch early-stop: if max(off_diag across ALL columns) < 1e-6, stop updating
             if k > 0 and max_offdiag < Float32(1e-6):
                 update_tridiag = False
+
+        tridiag_size = actual_tridiag_size
     
     var t_tridiag_end = perf_counter_ns()
     if PROFILING:
@@ -449,7 +451,7 @@ fn batched_cg_unified[P: ForwardProvider, Q: Preconditioner](
 # Generic BBMM with Pre-built Preconditioner
 # =============================================================================
 
-fn bbmm_with_precond[P: GradientProvider, Q: Preconditioner](
+def bbmm_with_precond[P: GradientProvider, Q: Preconditioner](
     provider: P,
     precond: Q,
     y_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -735,7 +737,7 @@ fn bbmm_with_precond[P: GradientProvider, Q: Preconditioner](
             #   [0, num_params * n)                          : grad_alpha  [num_params, n]
             #   [num_params * n, num_params * n * (1 + num_probes)) : grad_probes [num_params, n, num_probes]
             var grad_alpha_ptr = pool.gradient_out_device.unsafe_ptr()
-            var grad_probes_ptr = pool.gradient_out_device.unsafe_ptr().offset(num_params * n)
+            var grad_probes_ptr = ((pool.gradient_out_device.unsafe_ptr()) + (num_params * n))
             
             # Launch 1: Compute dK/dtheta_p @ alpha for ALL params simultaneously
             with ProfileBlock[PROFILING]("GRAD_fused_alpha"):
@@ -758,7 +760,7 @@ fn bbmm_with_precond[P: GradientProvider, Q: Preconditioner](
                 
                 # Batched dot products for trace terms:
                 # trace_term[p * num_probes + j] = probe_solutions[:, j]^T @ grad_probes[p*n*num_probes + j*n : ...]
-                var trace_terms_ptr = pool.gradient_dots_device.unsafe_ptr().offset(num_params)
+                var trace_terms_ptr = ((pool.gradient_dots_device.unsafe_ptr()) + (num_params))
                 ctx.enqueue_function[kernel_dot_batched_vs_strided](
                     probe_solutions_device.unsafe_ptr(), grad_probes_ptr, trace_terms_ptr,
                     n, num_probes, num_params,
@@ -1140,7 +1142,7 @@ fn bbmm_with_precond[P: GradientProvider, Q: Preconditioner](
 # Unified BBMM Wrapper (builds PivotedCholesky preconditioner internally)
 # =============================================================================
 
-fn bbmm_unified[P: GradientProvider](
+def bbmm_unified[P: GradientProvider](
     provider: P,
     y_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,

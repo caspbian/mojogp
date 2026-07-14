@@ -40,7 +40,10 @@ from tests.shared.benchmarking.metrics import (
     sharpness,
     interval_width,
 )
-from tests.shared.benchmarking.mojogp_runners import normalize_single_output_benchmark_hparams
+from tests.shared.benchmarking.mojogp_runners import (
+    direct_iteration_timing_payload,
+    normalize_single_output_benchmark_hparams,
+)
 from tests.shared.benchmarking.report import print_result, save_summary_report
 from tests.shared.benchmarking.result_types import (
     AccuracyResult,
@@ -106,6 +109,7 @@ def _build_single_output_result(
     training_time_s: float,
     prediction_time_s: float,
     iterations_run: int,
+    training_iter_times_ms,
     memory_stats: dict[str, float],
     mean: np.ndarray,
     variance: np.ndarray,
@@ -115,6 +119,7 @@ def _build_single_output_result(
     std = np.sqrt(np.maximum(variance, 1e-10))
     normalized_params = normalize_single_output_benchmark_hparams(params)
     prediction_solver = _prediction_solver_metadata(prediction_mode)
+    timing_payload = direct_iteration_timing_payload(training_iter_times_ms)
     return BenchmarkResult(
         config={
             "benchmark": "single_output_route_parity",
@@ -202,7 +207,7 @@ def _build_single_output_result(
                 "observed_cg_calls": True,
             },
             "prediction_timing_quality": "total_only_combined_call",
-            "iter_timing_quality": "derived_total_div_iterations",
+            "iter_timing_quality": timing_payload["iter_timing_quality"],
         },
         accuracy=AccuracyResult(
             rmse=rmse(dataset.f_test, mean),
@@ -230,8 +235,17 @@ def _build_single_output_result(
             iterations_run=iterations_run,
             max_iterations=8,
             early_stopped=iterations_run < 8,
-            ms_per_iteration=(training_time_s / max(iterations_run, 1)) * 1000.0,
-            iter_timing_quality="derived_total_div_iterations",
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
+            iter_time_min_ms=timing_payload["iter_time_min_ms"],
+            iter_time_q25_ms=timing_payload["iter_time_q25_ms"],
+            iter_time_mean_ms=timing_payload["iter_time_mean_ms"],
+            iter_time_median_ms=timing_payload["iter_time_median_ms"],
+            iter_time_q75_ms=timing_payload["iter_time_q75_ms"],
+            iter_time_max_ms=timing_payload["iter_time_max_ms"],
+            iter_time_p5_ms=timing_payload["iter_time_p5_ms"],
+            iter_time_p95_ms=timing_payload["iter_time_p95_ms"],
+            iter_times_ms=timing_payload["iter_times_ms"],
+            iter_timing_quality=timing_payload["iter_timing_quality"],
         ),
         memory=MemoryResult(
             gpu_mean_mb=memory_stats.get("mean_mb", 0.0),
@@ -267,6 +281,7 @@ def _build_multi_output_result(
     train_result,
 ) -> BenchmarkResult:
     std = np.sqrt(np.maximum(variance, 1e-10))
+    timing_payload = direct_iteration_timing_payload(train_result.iter_times_ms)
     rmse_vals = [rmse(dataset.F_test[:, t], mean[:, t]) for t in range(mean.shape[1])]
     mae_vals = [mae(dataset.F_test[:, t], mean[:, t]) for t in range(mean.shape[1])]
     r2_vals = [
@@ -382,7 +397,7 @@ def _build_multi_output_result(
                 "observed_cg_calls": True,
             },
             "prediction_timing_quality": "total_only_combined_call",
-            "iter_timing_quality": "derived_total_div_iterations",
+            "iter_timing_quality": timing_payload["iter_timing_quality"],
         },
         accuracy=AccuracyResult(
             rmse=float(np.mean(rmse_vals)),
@@ -420,8 +435,17 @@ def _build_multi_output_result(
             iterations_run=iterations_run,
             max_iterations=6,
             early_stopped=iterations_run < 6,
-            ms_per_iteration=(training_time_s / max(iterations_run, 1)) * 1000.0,
-            iter_timing_quality="derived_total_div_iterations",
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
+            iter_time_min_ms=timing_payload["iter_time_min_ms"],
+            iter_time_q25_ms=timing_payload["iter_time_q25_ms"],
+            iter_time_mean_ms=timing_payload["iter_time_mean_ms"],
+            iter_time_median_ms=timing_payload["iter_time_median_ms"],
+            iter_time_q75_ms=timing_payload["iter_time_q75_ms"],
+            iter_time_max_ms=timing_payload["iter_time_max_ms"],
+            iter_time_p5_ms=timing_payload["iter_time_p5_ms"],
+            iter_time_p95_ms=timing_payload["iter_time_p95_ms"],
+            iter_times_ms=timing_payload["iter_times_ms"],
+            iter_timing_quality=timing_payload["iter_timing_quality"],
         ),
         memory=MemoryResult(
             gpu_mean_mb=memory_stats.get("mean_mb", 0.0),

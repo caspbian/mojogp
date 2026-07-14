@@ -22,12 +22,12 @@ from kernels.constants import (
 )
 
 
-fn has_gpu_accelerator() -> Bool:
+def has_gpu_accelerator() -> Bool:
     """Check if any supported GPU accelerator is available."""
     return has_nvidia_gpu_accelerator() or has_amd_gpu_accelerator() or has_apple_gpu_accelerator()
 
 
-fn main() raises:
+def main() raises:
     print()
     print("=" * 70)
     print("CG SOLVER RBF SMOKE TEST")

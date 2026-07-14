@@ -15,20 +15,49 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+_SYSTEM_GPYTORCH_REFERENCE_FILE_PRIORITY = {
+    "tests/system/test_ard_gpytorch_surface.py": 0,
+    "tests/system/test_multi_output_gpytorch_surface.py": 1,
+    "tests/system/test_prediction_accuracy_gpytorch.py": 2,
+    "tests/system/test_composite_gpytorch_surface.py": 3,
+    "tests/system/test_multi_output_training_gpytorch.py": 4,
+    "tests/system/test_single_output_gpytorch_surface.py": 5,
+}
+
+_INTEGRATION_GPU_PRESSURE_FILE_PRIORITY = {
+    "tests/integration/test_subprocess_harness_gpu_memory.py": 100,
+    "tests/integration/test_gpu_memory_measurement.py": 101,
+    "tests/integration/test_mojo_native_gpu_injection.py": 102,
+    "tests/integration/test_notebook_workflows.py": 103,
+    "tests/integration/test_validation_reporting.py": 104,
+    "tests/integration/test_precond_pivot_methods.py": 105,
+    "tests/integration/test_posterior_sampling_and_heterogeneous_lmc.py": 106,
+}
+
+_DEFAULT_COLLECTION_PRIORITY = 1000
+
+
 @pytest.fixture(autouse=True)
 def _cleanup_gpu_memory():
     """Auto-cleanup GPU memory between tests to prevent cumulative OOM.
 
-    The Mojo DeviceContext and PyTorch CUDA allocators cache freed GPU memory
-    for performance. Over hundreds of tests, this cached memory accumulates
-    and eventually exhausts the GPU (especially on 6GB cards). This fixture
-    forces Python garbage collection and clears the PyTorch CUDA cache after
-    each test to reclaim GPU memory.
+    MojoGP wrappers own native fn-ptr providers and release them through their
+    normal lifecycle. This fixture only forces Python garbage collection and
+    clears PyTorch's CUDA cache after each test. Orphaned provider leases and
+    bundles are safe to reclaim here because no live wrapper still owns them;
+    broad live-owner revocation is intentionally avoided because it can force
+    repeated native reinitialization and exhaust small GPUs sooner.
     """
     yield
-    # After each test: force GC to trigger Mojo object destructors, then
-    # release PyTorch's cached CUDA memory back to the driver.
     gc.collect()
+    try:
+        from mojogp._provider_lifecycle import revoke_orphan_provider_leases
+        from mojogp._provider_runtime import reclaim_provider_bundles
+
+        revoke_orphan_provider_leases()
+        reclaim_provider_bundles(include_live_owners=False)
+    except Exception:
+        pass
     if torch.cuda.is_available():
         # After a CUDA OOM, one cleanup call can fail while later ones would
         # still succeed. Keep cleanup best-effort so one poisoned call does not
@@ -153,24 +182,47 @@ def n_override(request):
 
 
 def pytest_collection_modifyitems(config, items):
-    """Run the most GPU-hungry integration files earlier in the suite.
+    """Run GPU-hungry subprocess/reference files before parent MAX/JIT tests.
 
     Some large integration files are reliable in isolation but can OOM late in a
     long run if they execute after many other GPU-heavy tests. Running them
     early keeps the suite exercising the same coverage while reducing
     order-dependent memory starvation.
+
+    Tests that intentionally launch GPU subprocesses must run before parent-
+    process MAX/JIT tests in the same file. On small GPUs, the parent MAX
+    runtime can retain a large device pool after first use, leaving too little
+    memory for a second runtime in the child process.
     """
 
+    del config
     priority_files = {
-        str(Path("tests/integration/test_precond_pivot_methods.py")): 0,
-        str(
-            Path("tests/integration/test_posterior_sampling_and_heterogeneous_lmc.py")
-        ): 1,
+        **_SYSTEM_GPYTORCH_REFERENCE_FILE_PRIORITY,
+        **_INTEGRATION_GPU_PRESSURE_FILE_PRIORITY,
     }
+
+    subprocess_first_classes = {
+        str(Path("tests/integration/test_posterior_sampling_and_heterogeneous_lmc.py")): {
+            "TestExactGPPosteriorSampling",
+            "TestMultiOutputLMCPosteriorSampling",
+            "TestExactGPPathwise",
+            "TestMultiOutputGPPathwise",
+            "TestMultiOutputLMCPathwise",
+            "TestMultiOutputLMCMixedPathwise",
+        },
+    }
+
+    def _gpu_pressure_priority(item):
+        file_path = str(Path(item.location[0]))
+        class_name = item.cls.__name__ if item.cls is not None else ""
+        if class_name in subprocess_first_classes.get(file_path, set()):
+            return 0
+        return 1
 
     items.sort(
         key=lambda item: (
-            priority_files.get(str(Path(item.location[0])), 100),
+            priority_files.get(str(Path(item.location[0])), _DEFAULT_COLLECTION_PRIORITY),
+            _gpu_pressure_priority(item),
             str(Path(item.location[0])),
             item.location[1],
             item.name,

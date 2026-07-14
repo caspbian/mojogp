@@ -14,9 +14,9 @@ Example usage:
     provider.forward_matvec(out_ptr, v_ptr, num_cols)
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
 
 from .composable_kernel import ComposableKernel
 from .matvec_provider import MatvecProvider
@@ -40,7 +40,7 @@ from .constants import float_dtype
 # GPU Kernel for diagonal copy
 # =============================================================================
 
-fn _kernel_copy_diag(
+def _kernel_copy_diag(
     dst: UnsafePointer[Float32, MutAnyOrigin],
     src: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -77,7 +77,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
     var _x_device: DeviceBuffer[DType.float32]
     var _params_device: DeviceBuffer[DType.float32]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -99,18 +99,18 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         self.noise = noise
         
         # Allocate device buffers
-        self._x_device = ctx.enqueue_create_buffer[DType.float32](n * DIM)
-        self._params_device = ctx.enqueue_create_buffer[DType.float32](K.num_params())
+        self._x_device = ctx.enqueue_create_buffer[DType.float32](n * Self.DIM)
+        self._params_device = ctx.enqueue_create_buffer[DType.float32](Self.K.num_params())
         
         # Copy data to device
         # Note: We need to create host buffers for the copy
-        var x_host = ctx.enqueue_create_host_buffer[DType.float32](n * DIM)
-        var params_host = ctx.enqueue_create_host_buffer[DType.float32](K.num_params())
+        var x_host = ctx.enqueue_create_host_buffer[DType.float32](n * Self.DIM)
+        var params_host = ctx.enqueue_create_host_buffer[DType.float32](Self.K.num_params())
         
         # Copy from input pointers to host buffers
-        for i in range(n * DIM):
+        for i in range(n * Self.DIM):
             x_host.unsafe_ptr()[i] = x_host_ptr[i]
-        for i in range(K.num_params()):
+        for i in range(Self.K.num_params()):
             params_host.unsafe_ptr()[i] = params_host_ptr[i]
         
         # Copy to device
@@ -122,7 +122,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         self.x_ptr = self._x_device.unsafe_ptr()
         self.params_ptr = self._params_device.unsafe_ptr()
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -139,7 +139,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         var num_blocks = (self.n + threads_per_block - 1) // threads_per_block
         
         if num_cols == _MULTICOL_NCOLS:
-            self.ctx.enqueue_function[composite_forward_matvec_multicol[DIM, _MULTICOL_NCOLS, K]](
+            self.ctx.enqueue_function[composite_forward_matvec_multicol[Self.DIM, _MULTICOL_NCOLS, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -148,10 +148,10 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                 self.noise,
                 grid_dim=num_blocks,
                 block_dim=threads_per_block,
-                shared_mem_bytes=threads_per_block * (DIM + _MULTICOL_NCOLS) * 4,
+                shared_mem_bytes=threads_per_block * (Self.DIM + _MULTICOL_NCOLS) * 4,
             )
         elif num_cols == _MULTICOL_NCOLS_6:
-            self.ctx.enqueue_function[composite_forward_matvec_multicol[DIM, _MULTICOL_NCOLS_6, K]](
+            self.ctx.enqueue_function[composite_forward_matvec_multicol[Self.DIM, _MULTICOL_NCOLS_6, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -160,14 +160,14 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                 self.noise,
                 grid_dim=num_blocks,
                 block_dim=threads_per_block,
-                shared_mem_bytes=threads_per_block * (DIM + _MULTICOL_NCOLS_6) * 4,
+                shared_mem_bytes=threads_per_block * (Self.DIM + _MULTICOL_NCOLS_6) * 4,
             )
         else:
             # EXTRA_NCOLS specialization for multi-output (num_cols=T baked in at JIT time)
             @parameter
-            if EXTRA_NCOLS > 0 and EXTRA_NCOLS != _MULTICOL_NCOLS and EXTRA_NCOLS != _MULTICOL_NCOLS_6:
-                if num_cols == EXTRA_NCOLS:
-                    self.ctx.enqueue_function[composite_forward_matvec_multicol[DIM, EXTRA_NCOLS, K]](
+            if Self.EXTRA_NCOLS > 0 and Self.EXTRA_NCOLS != _MULTICOL_NCOLS and Self.EXTRA_NCOLS != _MULTICOL_NCOLS_6:
+                if num_cols == Self.EXTRA_NCOLS:
+                    self.ctx.enqueue_function[composite_forward_matvec_multicol[Self.DIM, Self.EXTRA_NCOLS, Self.K]](
                         out_ptr,
                         self.x_ptr,
                         v_ptr,
@@ -176,11 +176,11 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                         self.noise,
                         grid_dim=num_blocks,
                         block_dim=threads_per_block,
-                        shared_mem_bytes=threads_per_block * (DIM + EXTRA_NCOLS) * 4,
+                        shared_mem_bytes=threads_per_block * (Self.DIM + Self.EXTRA_NCOLS) * 4,
                     )
                     self.ctx.synchronize()
                     return
-            self.ctx.enqueue_function[composite_forward_matvec_8x[DIM, K]](
+            self.ctx.enqueue_function[composite_forward_matvec_8x[Self.DIM, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -193,7 +193,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
             )
         self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -215,7 +215,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         
         # Use single-parameter kernels that respect param_index
         if num_cols == 1:
-            self.ctx.enqueue_function[composite_gradient_matvec_single_param_4x[DIM, K]](
+            self.ctx.enqueue_function[composite_gradient_matvec_single_param_4x[Self.DIM, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -227,7 +227,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
             )
         else:
             # For batched case, use the batched single-param kernel
-            self.ctx.enqueue_function[composite_gradient_matvec_single_param_batched_4x[DIM, K]](
+            self.ctx.enqueue_function[composite_gradient_matvec_single_param_batched_4x[Self.DIM, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -242,7 +242,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         if sync:
             self.ctx.synchronize()
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -271,7 +271,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         
         if num_cols == _MULTICOL_NCOLS:
             self.ctx.enqueue_function[
-                composite_fused_gradient_matvec_shmem_multicol[DIM, _MULTICOL_NCOLS, K]
+                composite_fused_gradient_matvec_shmem_multicol[Self.DIM, _MULTICOL_NCOLS, Self.K]
             ](
                 out_ptr,
                 self.x_ptr,
@@ -280,11 +280,11 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                 self.n,
                 grid_dim=num_blocks,
                 block_dim=threads_per_block,
-                shared_mem_bytes=threads_per_block * (DIM + _MULTICOL_NCOLS) * 4,
+                shared_mem_bytes=threads_per_block * (Self.DIM + _MULTICOL_NCOLS) * 4,
             )
         elif num_cols == _MULTICOL_NCOLS_6:
             self.ctx.enqueue_function[
-                composite_fused_gradient_matvec_shmem_multicol[DIM, _MULTICOL_NCOLS_6, K]
+                composite_fused_gradient_matvec_shmem_multicol[Self.DIM, _MULTICOL_NCOLS_6, Self.K]
             ](
                 out_ptr,
                 self.x_ptr,
@@ -293,15 +293,15 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                 self.n,
                 grid_dim=num_blocks,
                 block_dim=threads_per_block,
-                shared_mem_bytes=threads_per_block * (DIM + _MULTICOL_NCOLS_6) * 4,
+                shared_mem_bytes=threads_per_block * (Self.DIM + _MULTICOL_NCOLS_6) * 4,
             )
         else:
             # EXTRA_NCOLS specialization for multi-output (num_cols=T baked in at JIT time)
             @parameter
-            if EXTRA_NCOLS > 0 and EXTRA_NCOLS != _MULTICOL_NCOLS and EXTRA_NCOLS != _MULTICOL_NCOLS_6:
-                if num_cols == EXTRA_NCOLS:
+            if Self.EXTRA_NCOLS > 0 and Self.EXTRA_NCOLS != _MULTICOL_NCOLS and Self.EXTRA_NCOLS != _MULTICOL_NCOLS_6:
+                if num_cols == Self.EXTRA_NCOLS:
                     self.ctx.enqueue_function[
-                        composite_fused_gradient_matvec_shmem_multicol[DIM, EXTRA_NCOLS, K]
+                        composite_fused_gradient_matvec_shmem_multicol[Self.DIM, Self.EXTRA_NCOLS, Self.K]
                     ](
                         out_ptr,
                         self.x_ptr,
@@ -310,10 +310,10 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                         self.n,
                         grid_dim=num_blocks,
                         block_dim=threads_per_block,
-                        shared_mem_bytes=threads_per_block * (DIM + EXTRA_NCOLS) * 4,
+                        shared_mem_bytes=threads_per_block * (Self.DIM + Self.EXTRA_NCOLS) * 4,
                     )
                     return
-            self.ctx.enqueue_function[composite_fused_gradient_matvec_4x[DIM, K]](
+            self.ctx.enqueue_function[composite_fused_gradient_matvec_4x[Self.DIM, Self.K]](
                 out_ptr,
                 self.x_ptr,
                 v_ptr,
@@ -324,7 +324,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
                 block_dim=threads_per_block,
             )
     
-    fn cross_matvec(
+    def cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -344,7 +344,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         var threads_per_block = 256
         var num_blocks = (n_test + threads_per_block - 1) // threads_per_block
         
-        self.ctx.enqueue_function[composite_cross_matvec_8x[DIM, K]](
+        self.ctx.enqueue_function[composite_cross_matvec_8x[Self.DIM, Self.K]](
             out_ptr,
             x_test_ptr,
             self.x_ptr,
@@ -358,7 +358,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         )
         self.ctx.synchronize()
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -370,7 +370,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         var threads_per_block = 256
         var num_blocks = (self.n + threads_per_block - 1) // threads_per_block
         
-        self.ctx.enqueue_function[composite_extract_diagonal[DIM, K]](
+        self.ctx.enqueue_function[composite_extract_diagonal[Self.DIM, Self.K]](
             diag_ptr,
             self.x_ptr,
             self.params_ptr,
@@ -380,7 +380,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         )
         self.ctx.synchronize()
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -389,38 +389,38 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
         Args:
             params_host_ptr: New parameters on host [K.num_params()]
         """
-        var params_host = self.ctx.enqueue_create_host_buffer[DType.float32](K.num_params())
-        for i in range(K.num_params()):
+        var params_host = self.ctx.enqueue_create_host_buffer[DType.float32](Self.K.num_params())
+        for i in range(Self.K.num_params()):
             params_host.unsafe_ptr()[i] = params_host_ptr[i]
         
         self.ctx.enqueue_copy(dst_buf=self._params_device, src_buf=params_host)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance."""
         self.noise = noise
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return number of data points."""
         return self.n
     
-    fn get_num_params(self) -> Int:
+    def get_num_params(self) -> Int:
         """Return number of kernel parameters."""
-        return K.num_params()
+        return Self.K.num_params()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance."""
         return self.noise
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return device context."""
         return self.ctx
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data on device."""
         return self.x_ptr
     
-    fn get_params_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_params_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to parameters on device."""
         return self.params_ptr
 
@@ -429,7 +429,7 @@ struct CompositeProvider[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int = 0](Mo
 # Helper: Create provider from host data
 # =============================================================================
 
-fn create_composite_provider[DIM: Int, K: ComposableKernel](
+def create_composite_provider[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -506,7 +506,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
     var params_ptr: UnsafePointer[Float32, MutAnyOrigin]
     var K_ptr: UnsafePointer[Float32, MutAnyOrigin]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -532,8 +532,8 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         self.is_materialized = False
         
         # Allocate device buffers for X, params
-        self._x_device = ctx.enqueue_create_buffer[DType.float32](n * DIM)
-        self._params_device = ctx.enqueue_create_buffer[DType.float32](K.num_params())
+        self._x_device = ctx.enqueue_create_buffer[DType.float32](n * Self.DIM)
+        self._params_device = ctx.enqueue_create_buffer[DType.float32](Self.K.num_params())
         
         # Allocate K matrix buffer (n × n)
         self._K_device = ctx.enqueue_create_buffer[DType.float32](n * n)
@@ -544,16 +544,16 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         # Allocate gradient matrix buffers if requested
         self._dK_devices = List[DeviceBuffer[DType.float32]]()
         if materialize_gradients:
-            for _ in range(K.num_params()):
+            for _ in range(Self.K.num_params()):
                 self._dK_devices.append(ctx.enqueue_create_buffer[DType.float32](n * n))
         
         # Copy X and params to device
-        var x_host = ctx.enqueue_create_host_buffer[DType.float32](n * DIM)
-        var params_host = ctx.enqueue_create_host_buffer[DType.float32](K.num_params())
+        var x_host = ctx.enqueue_create_host_buffer[DType.float32](n * Self.DIM)
+        var params_host = ctx.enqueue_create_host_buffer[DType.float32](Self.K.num_params())
         
-        for i in range(n * DIM):
+        for i in range(n * Self.DIM):
             x_host.unsafe_ptr()[i] = x_host_ptr[i]
-        for i in range(K.num_params()):
+        for i in range(Self.K.num_params()):
             params_host.unsafe_ptr()[i] = params_host_ptr[i]
         
         ctx.enqueue_copy(dst_buf=self._x_device, src_buf=x_host)
@@ -568,10 +568,10 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         # Materialize K (and optionally gradients)
         self._materialize()
     
-    fn _materialize(mut self) raises:
+    def _materialize(mut self) raises:
         """Materialize the kernel matrix K (and optionally gradient matrices)."""
         # Materialize K
-        materialize_composite_kernel_matrix[DIM, K](
+        materialize_composite_kernel_matrix[Self.DIM, Self.K](
             self.ctx, self._K_device, self.x_ptr, self.params_ptr, self.n
         )
         
@@ -582,14 +582,14 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         
         # Materialize gradient matrices if requested
         if self.materialize_gradients:
-            for p in range(K.num_params()):
-                materialize_composite_gradient_matrix[DIM, K](
+            for p in range(Self.K.num_params()):
+                materialize_composite_gradient_matrix[Self.DIM, Self.K](
                     self.ctx, self._dK_devices[p], self.x_ptr, self.params_ptr, self.n, p
                 )
         
         self.is_materialized = True
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -612,7 +612,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         
         self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -642,7 +642,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
             var num_blocks = (self.n + threads_per_block - 1) // threads_per_block
             
             if num_cols == 1:
-                self.ctx.enqueue_function[composite_gradient_matvec_single_param_4x[DIM, K]](
+                self.ctx.enqueue_function[composite_gradient_matvec_single_param_4x[Self.DIM, Self.K]](
                     out_ptr,
                     self.x_ptr,
                     v_ptr,
@@ -653,7 +653,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
                     block_dim=threads_per_block,
                 )
             else:
-                self.ctx.enqueue_function[composite_gradient_matvec_single_param_batched_4x[DIM, K]](
+                self.ctx.enqueue_function[composite_gradient_matvec_single_param_batched_4x[Self.DIM, Self.K]](
                     out_ptr,
                     self.x_ptr,
                     v_ptr,
@@ -668,7 +668,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         if sync:
             self.ctx.synchronize()
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -692,7 +692,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         var threads_per_block = 256
         var num_blocks = (self.n + threads_per_block - 1) // threads_per_block
         
-        self.ctx.enqueue_function[composite_fused_gradient_matvec_4x[DIM, K]](
+        self.ctx.enqueue_function[composite_fused_gradient_matvec_4x[Self.DIM, Self.K]](
             out_ptr,
             self.x_ptr,
             v_ptr,
@@ -703,7 +703,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
             block_dim=threads_per_block,
         )
     
-    fn cross_matvec(
+    def cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -726,7 +726,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         var threads_per_block = 256
         var num_blocks = (n_test + threads_per_block - 1) // threads_per_block
         
-        self.ctx.enqueue_function[composite_cross_matvec_8x[DIM, K]](
+        self.ctx.enqueue_function[composite_cross_matvec_8x[Self.DIM, Self.K]](
             out_ptr,
             x_test_ptr,
             self.x_ptr,
@@ -740,7 +740,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         )
         self.ctx.synchronize()
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -754,13 +754,13 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         var num_blocks = (self.n + threads_per_block - 1) // threads_per_block
         
         # Simple copy kernel
-        fn kernel_copy_diag(
+        def kernel_copy_diag(
             dst: UnsafePointer[Float32, MutAnyOrigin],
             src: UnsafePointer[Float32, MutAnyOrigin],
             n: Int,
         ) -> None:
             var i = block_idx.x * block_dim.x + thread_idx.x
-            if i < UInt(n):
+            if i < Int(n):
                 dst[i] = src[i]
         
         self.ctx.enqueue_function[kernel_copy_diag](
@@ -769,7 +769,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         )
         self.ctx.synchronize()
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -779,8 +779,8 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
             params_host_ptr: New parameters on host [K.num_params()]
         """
         # Copy new params to device
-        var params_host = self.ctx.enqueue_create_host_buffer[DType.float32](K.num_params())
-        for i in range(K.num_params()):
+        var params_host = self.ctx.enqueue_create_host_buffer[DType.float32](Self.K.num_params())
+        for i in range(Self.K.num_params()):
             params_host.unsafe_ptr()[i] = params_host_ptr[i]
         
         self.ctx.enqueue_copy(dst_buf=self._params_device, src_buf=params_host)
@@ -789,42 +789,42 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         # Re-materialize K (and gradients if enabled)
         self._materialize()
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance (no re-materialization needed).
         
         Noise is not baked into K, just update the field.
         """
         self.noise = noise
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return number of data points."""
         return self.n
     
-    fn get_num_params(self) -> Int:
+    def get_num_params(self) -> Int:
         """Return number of kernel parameters."""
-        return K.num_params()
+        return Self.K.num_params()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance."""
         return self.noise
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return device context."""
         return self.ctx
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data on device."""
         return self.x_ptr
     
-    fn get_params_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_params_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to parameters on device."""
         return self.params_ptr
     
-    fn get_K_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_K_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to materialized kernel matrix on device."""
         return self.K_ptr
     
-    fn get_diagonal_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_diagonal_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to cached diagonal on device."""
         return self._diag_device.unsafe_ptr()
     
@@ -834,58 +834,58 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
     # provider in KroneckerDirectProvider for multi-output Kronecker CG training.
     # =========================================================================
     
-    fn get_d(self) -> Int:
+    def get_d(self) -> Int:
         """Return input dimension."""
-        return DIM
+        return Self.DIM
     
-    fn get_kernel_type(self) -> Int:
+    def get_kernel_type(self) -> Int:
         """Return kernel type constant.
         
         Composite kernels don't have a single kernel type. Returns -1 as sentinel.
         """
         return -1
     
-    fn get_lengthscale(self) -> Float32:
+    def get_lengthscale(self) -> Float32:
         """Return lengthscale.
         
         Composite kernels don't have a single lengthscale. Returns 0.0 as sentinel.
         """
         return Float32(0.0)
     
-    fn get_outputscale(self) -> Float32:
+    def get_outputscale(self) -> Float32:
         """Return output scale.
         
         Composite kernels don't have a single outputscale. Returns 1.0 as default.
         """
         return Float32(1.0)
     
-    fn get_kernel_param1(self) -> Float32:
+    def get_kernel_param1(self) -> Float32:
         """Return kernel parameter 1. Returns 0.0 for composite kernels."""
         return Float32(0.0)
     
-    fn get_kernel_param2(self) -> Float32:
+    def get_kernel_param2(self) -> Float32:
         """Return kernel parameter 2. Returns 0.0 for composite kernels."""
         return Float32(0.0)
     
-    fn get_diagonal(self) -> Float32:
+    def get_diagonal(self) -> Float32:
         """Return diagonal value (max of cached diagonal + noise)."""
         # For composite kernels, the diagonal varies by point.
         # Return a representative value (first element + noise).
         return Float32(1.0) + self.noise
     
-    fn get_use_ard(self) -> Bool:
+    def get_use_ard(self) -> Bool:
         """Composite kernels don't use ARD in the traditional sense."""
         return False
     
-    fn get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Not applicable for composite kernels."""
-        return UnsafePointer[Float32, MutAnyOrigin]()
+        return UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
 
-    fn get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Not applicable for composite kernels."""
-        return UnsafePointer[Float32, MutAnyOrigin]()
+        return UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
     
-    fn update_hyperparams(
+    def update_hyperparams(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -897,7 +897,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         """
         self.noise = noise
     
-    fn update_hyperparams_ard(
+    def update_hyperparams_ard(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
         outputscale: Float32,
@@ -906,7 +906,7 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         """Not applicable for composite kernels."""
         self.noise = noise
     
-    fn gradient_matvec_ard(
+    def gradient_matvec_ard(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -917,14 +917,14 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         """Not applicable for composite kernels."""
         raise Error("gradient_matvec_ard not supported for MaterializedCompositeProvider")
     
-    fn set_lengthscales_device(
+    def set_lengthscales_device(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         """Not applicable for composite kernels."""
         pass
     
-    fn update_hyperparams_with_param1(
+    def update_hyperparams_with_param1(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -934,16 +934,16 @@ struct MaterializedCompositeProvider[DIM: Int, K: ComposableKernel](MatvecProvid
         """Not applicable for composite kernels. Use update_params() instead."""
         self.noise = noise
     
-    fn update_param1(mut self, param1: Float32):
+    def update_param1(mut self, param1: Float32):
         """Not applicable for composite kernels."""
         pass
 
-    fn update_param2(mut self, param2: Float32):
+    def update_param2(mut self, param2: Float32):
         """Not applicable for composite kernels."""
         pass
 
 
-fn create_materialized_composite_provider[DIM: Int, K: ComposableKernel](
+def create_materialized_composite_provider[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],

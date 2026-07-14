@@ -155,6 +155,7 @@ def _run_case_capture(
 @pytest.mark.speed
 @pytest.mark.memory
 @pytest.mark.accuracy
+@pytest.mark.release_candidate
 @requires_cuda
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_multi_output_ard_scaling_benchmark(results_dir, method: str):

@@ -45,31 +45,31 @@ requires_composite_api = pytest.mark.skipif(
 # kernel_expr is a string that will be evaluated to create the kernel
 
 MINIMAL_CONFIGS = [
-    ("Kernel.rbf() + Kernel.matern52()", "rbf_plus_matern52", "gp_prior", 200, 5),
+    ("Kernel.rbf() + Kernel.matern52()", "rbf_plus_matern52", "gp_prior", 2000, 5),
     (
         "Kernel.rbf() * Kernel.periodic()",
         "rbf_times_periodic",
         "periodic_signal",
-        200,
+        2000,
         3,
     ),
 ]
 
 MODERATE_CONFIGS = MINIMAL_CONFIGS + [
-    ("Kernel.rbf() + Kernel.linear()", "rbf_plus_linear", "smooth", 300, 5),
+    ("Kernel.rbf() + Kernel.linear()", "rbf_plus_linear", "smooth", 2000, 5),
     (
         "Kernel.matern32() + Kernel.matern52()",
         "matern32_plus_matern52",
         "gp_prior",
-        300,
+        2000,
         5,
     ),
-    ("Kernel.rbf() * Kernel.rbf()", "rbf_times_rbf", "gp_prior", 300, 5),
+    ("Kernel.rbf() * Kernel.rbf()", "rbf_times_rbf", "gp_prior", 2000, 5),
     (
         "Kernel.periodic() + Kernel.linear()",
         "periodic_plus_linear",
         "periodic_signal",
-        300,
+        2000,
         3,
     ),
 ]
@@ -80,23 +80,23 @@ FULL_CONFIGS = MODERATE_CONFIGS + [
         "Kernel.rbf() + Kernel.matern52() + Kernel.linear()",
         "triple_sum",
         "smooth",
-        300,
+        2000,
         5,
     ),
     (
         "Kernel.rbf() * Kernel.periodic() + Kernel.linear()",
         "product_plus_linear",
         "periodic_signal",
-        300,
+        2000,
         3,
     ),
     # Scaling tests
-    ("Kernel.rbf() + Kernel.matern52()", "rbf_plus_matern52_large", "gp_prior", 500, 5),
+    ("Kernel.rbf() + Kernel.matern52()", "rbf_plus_matern52_large", "gp_prior", 5000, 5),
     (
         "Kernel.rbf() + Kernel.matern52()",
         "rbf_plus_matern52_highdim",
         "gp_prior",
-        300,
+        2000,
         10,
     ),
 ]

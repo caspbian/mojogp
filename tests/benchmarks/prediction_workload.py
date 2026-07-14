@@ -7,7 +7,48 @@ from typing import Iterable
 
 import numpy as np
 
-BENCHMARK_PREDICTION_N_TEST = 5000
+DEFAULT_BENCHMARK_PREDICTION_N_TEST = 5000
+XSMALL_BENCHMARK_PREDICTION_N_TEST = 3000
+QUICK_BENCHMARK_PREDICTION_N_TEST = 1000
+
+
+def _positive_int_env(name: str) -> int | None:
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be positive, got {value}")
+    return value
+
+
+def benchmark_prediction_n_test() -> int:
+    """Return the active canonical prediction workload size.
+
+    Full benchmark profiles keep the public canonical 5k prediction workload on
+    small-or-larger GPUs. Xsmall local GPUs use a smaller canonical workload that
+    fits materialized exact prediction without changing production routes.
+    """
+
+    override = _positive_int_env("MOJOGP_BENCHMARK_PREDICTION_N_TEST")
+    if override is not None:
+        return override
+    if os.environ.get("MOJOGP_BENCHMARK_QUICK", "0") == "1":
+        return QUICK_BENCHMARK_PREDICTION_N_TEST
+    try:
+        from tests.shared.benchmarking.environment import get_vram_tier
+
+        if get_vram_tier() == "xsmall":
+            return XSMALL_BENCHMARK_PREDICTION_N_TEST
+    except Exception:
+        pass
+    return DEFAULT_BENCHMARK_PREDICTION_N_TEST
+
+
+BENCHMARK_PREDICTION_N_TEST = benchmark_prediction_n_test()
 BENCHMARK_PATHWISE_SAMPLING_N_TEST = 24
 
 PREDICTION_X_TEST_CORE_TARGETS = {

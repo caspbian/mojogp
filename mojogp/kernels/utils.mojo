@@ -3,15 +3,15 @@
 Provides parameter transformations (softplus, sigmoid), array utilities, and helper functions.
 """
 
-from math import exp as math_exp, log, sqrt
-from memory import UnsafePointer
+from std.math import exp as math_exp, log, sqrt
+from std.memory import UnsafePointer
 
 
 # =============================================================================
 # Parameter Transformations
 # =============================================================================
 
-fn softplus(x: Float32) -> Float32:
+def softplus(x: Float32) -> Float32:
     """Apply softplus transformation: softplus(x) = log(1 + exp(x)).
     
     Ensures parameters are positive. Uses numerically stable implementation
@@ -36,7 +36,7 @@ fn softplus(x: Float32) -> Float32:
         return log(Float32(1.0) + math_exp(x))
 
 
-fn inv_softplus(y: Float32) -> Float32:
+def inv_softplus(y: Float32) -> Float32:
     """Inverse softplus transformation: inv_softplus(y) = log(exp(y) - 1).
     
     Converts positive constrained parameter back to unconstrained space.
@@ -60,7 +60,7 @@ fn inv_softplus(y: Float32) -> Float32:
         return log(math_exp(y) - Float32(1.0))
 
 
-fn softplus_derivative(x: Float32) -> Float32:
+def softplus_derivative(x: Float32) -> Float32:
     """Derivative of softplus: d/dx softplus(x) = 1 / (1 + exp(-x)).
     
     Used for chain rule when computing gradients in raw parameter space.
@@ -88,7 +88,7 @@ fn softplus_derivative(x: Float32) -> Float32:
 # Sigmoid Transformations (for angle parameters in [0, pi])
 # =============================================================================
 
-fn sigmoid(x: Float32) -> Float32:
+def sigmoid(x: Float32) -> Float32:
     """Sigmoid function: sigma(x) = 1 / (1 + exp(-x)).
 
     Maps unconstrained x to (0, 1). Combined with pi scaling, maps to (0, pi)
@@ -104,7 +104,7 @@ fn sigmoid(x: Float32) -> Float32:
         return Float32(1.0) / (Float32(1.0) + math_exp(-x))
 
 
-fn inv_sigmoid(y: Float32) -> Float32:
+def inv_sigmoid(y: Float32) -> Float32:
     """Inverse sigmoid (logit): inv_sigmoid(y) = log(y / (1 - y)).
 
     Converts from (0, 1) back to unconstrained space.
@@ -125,7 +125,7 @@ fn inv_sigmoid(y: Float32) -> Float32:
     return log(y_safe / (Float32(1.0) - y_safe))
 
 
-fn sigmoid_derivative(x: Float32) -> Float32:
+def sigmoid_derivative(x: Float32) -> Float32:
     """Derivative of sigmoid: sigma(x) * (1 - sigma(x)).
 
     Used for chain rule when angle params use sigmoid * pi mapping.
@@ -139,7 +139,7 @@ fn sigmoid_derivative(x: Float32) -> Float32:
 # Array Utilities
 # =============================================================================
 
-fn fill_array(ptr: UnsafePointer[Float32, MutAnyOrigin], value: Float32, size: Int):
+def fill_array(ptr: UnsafePointer[Float32, MutAnyOrigin], value: Float32, size: Int):
     """Fill array with a constant value.
     
     Args:
@@ -151,7 +151,7 @@ fn fill_array(ptr: UnsafePointer[Float32, MutAnyOrigin], value: Float32, size: I
         ptr[i] = value
 
 
-fn copy_array(
+def copy_array(
     src: UnsafePointer[Float32, MutAnyOrigin],
     dst: UnsafePointer[Float32, MutAnyOrigin],
     size: Int
@@ -167,7 +167,7 @@ fn copy_array(
         dst[i] = src[i]
 
 
-fn dot_product(
+def dot_product(
     a: UnsafePointer[Float32, MutAnyOrigin],
     b: UnsafePointer[Float32, MutAnyOrigin],
     size: Int
@@ -188,7 +188,7 @@ fn dot_product(
     return result
 
 
-fn array_norm(ptr: UnsafePointer[Float32, MutAnyOrigin], size: Int) -> Float32:
+def array_norm(ptr: UnsafePointer[Float32, MutAnyOrigin], size: Int) -> Float32:
     """Compute L2 norm of array.
     
     Args:
@@ -208,7 +208,7 @@ fn array_norm(ptr: UnsafePointer[Float32, MutAnyOrigin], size: Int) -> Float32:
 # Parameter Initialization Helpers
 # =============================================================================
 
-fn compute_data_mean(
+def compute_data_mean(
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     d: Int
@@ -229,7 +229,7 @@ fn compute_data_mean(
     return sum / Float32(n * d)
 
 
-fn compute_data_std(
+def compute_data_std(
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     d: Int,
@@ -253,7 +253,7 @@ fn compute_data_std(
     return sqrt(sum_sq / Float32(n * d))
 
 
-fn compute_target_variance(
+def compute_target_variance(
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int
 ) -> Float32:
@@ -285,7 +285,7 @@ fn compute_target_variance(
 # Numerical Utilities
 # =============================================================================
 
-fn clip_value(value: Float32, min_val: Float32, max_val: Float32) -> Float32:
+def clip_value(value: Float32, min_val: Float32, max_val: Float32) -> Float32:
     """Clip value to range [min_val, max_val].
     
     Args:
@@ -304,7 +304,7 @@ fn clip_value(value: Float32, min_val: Float32, max_val: Float32) -> Float32:
         return value
 
 
-fn is_finite(value: Float32) -> Bool:
+def is_finite(value: Float32) -> Bool:
     """Check if value is finite (not NaN or infinity).
     
     Args:
@@ -323,7 +323,7 @@ fn is_finite(value: Float32) -> Bool:
     return True
 
 
-fn safe_divide(numerator: Float32, denominator: Float32, default: Float32 = 0.0) -> Float32:
+def safe_divide(numerator: Float32, denominator: Float32, default: Float32 = 0.0) -> Float32:
     """Safely divide two numbers, returning default if denominator is too small.
     
     Args:

@@ -1,8 +1,8 @@
 """CG solver using provider abstraction."""
 
-from gpu.host import DeviceContext, DeviceBuffer
-from memory import UnsafePointer
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt
 
 from .cg_solver import (
     kernel_dot_batched,
@@ -19,7 +19,7 @@ from .matvec_provider import MatvecProvider
 alias float_dtype = DType.float32
 
 
-fn cg_solve_with_provider[T: MatvecProvider](
+def cg_solve_with_provider[T: MatvecProvider](
     provider: T,
     y_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,

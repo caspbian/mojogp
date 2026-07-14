@@ -11,8 +11,8 @@ Methods:
 - log_det: Compute log|P| (used in BBMM for log-det correction)
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.memory import UnsafePointer
 
 alias float_dtype = DType.float32
 
@@ -26,7 +26,7 @@ trait Preconditioner:
     3. log|P| — correction for preconditioned log-det estimation
     """
     
-    fn apply_precond(
+    def apply_precond(
         self,
         ctx: DeviceContext,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -47,7 +47,7 @@ trait Preconditioner:
         """
         ...
     
-    fn sample_probes(
+    def sample_probes(
         self,
         ctx: DeviceContext,
         out_device: DeviceBuffer[float_dtype],
@@ -67,7 +67,7 @@ trait Preconditioner:
         """
         ...
     
-    fn log_det(self, ctx: DeviceContext) raises -> Float32:
+    def log_det(self, ctx: DeviceContext) raises -> Float32:
         """Compute log|P| for log-det correction.
         
         When using preconditioned CG, the tridiagonals give eigenvalues of

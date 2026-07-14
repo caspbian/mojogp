@@ -11,12 +11,12 @@ Training uses CG with Sum-of-Kronecker Woodbury preconditioner (LMCPreconditione
 A_s and noise gradients are computed externally from CG solutions.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from memory.unsafe_pointer import alloc
-from math import sqrt, ceildiv, exp as math_exp, log, isnan
-from time import perf_counter_ns
-from python import PythonObject
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.memory.unsafe_pointer import alloc
+from std.math import sqrt, ceildiv, exp as math_exp, log, isnan
+from std.time import perf_counter_ns
+from std.python import PythonObject
 
 from kernels.jit.erased_provider import ErasedJITProvider
 from kernels.jit.jit_training import softplus, inv_softplus, pow_float32
@@ -65,18 +65,18 @@ struct LMCJITResult(Movable):
     var n: Int
     var precond_rebuild_count: Int
 
-    fn __init__(
+    def __init__(
         out self,
-        owned final_params_per_latent: List[List[Float32]],
-        owned num_kernel_params_per_latent: List[Int],
-        owned A_matrices_flat: List[Float32],
-        owned L_factors_flat: List[Float32],
-        owned var_diag_flat: List[Float32],
-        owned noise_per_task: List[Float32],
-        owned mean_per_task: List[Float32],
-        owned alpha_blocked: List[Float32],
-        owned nll_history: List[Float32],
-        owned iter_times_ns: List[Int],
+        var final_params_per_latent: List[List[Float32]],
+        var num_kernel_params_per_latent: List[Int],
+        var A_matrices_flat: List[Float32],
+        var L_factors_flat: List[Float32],
+        var var_diag_flat: List[Float32],
+        var noise_per_task: List[Float32],
+        var mean_per_task: List[Float32],
+        var alpha_blocked: List[Float32],
+        var nll_history: List[Float32],
+        var iter_times_ns: List[Int],
         final_nll: Float32,
         iterations: Int,
         converged: Bool,
@@ -103,24 +103,24 @@ struct LMCJITResult(Movable):
         self.n = n
         self.precond_rebuild_count = precond_rebuild_count
 
-    fn __moveinit__(out self, owned other: Self):
-        self.final_params_per_latent = other.final_params_per_latent^
-        self.num_kernel_params_per_latent = other.num_kernel_params_per_latent^
-        self.A_matrices_flat = other.A_matrices_flat^
-        self.L_factors_flat = other.L_factors_flat^
-        self.var_diag_flat = other.var_diag_flat^
-        self.noise_per_task = other.noise_per_task^
-        self.mean_per_task = other.mean_per_task^
-        self.alpha_blocked = other.alpha_blocked^
-        self.nll_history = other.nll_history^
-        self.iter_times_ns = other.iter_times_ns^
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.num_tasks = other.num_tasks
-        self.num_latents = other.num_latents
-        self.n = other.n
-        self.precond_rebuild_count = other.precond_rebuild_count
+    def __init__(out self, *, deinit move: Self):
+        self.final_params_per_latent = move.final_params_per_latent^
+        self.num_kernel_params_per_latent = move.num_kernel_params_per_latent^
+        self.A_matrices_flat = move.A_matrices_flat^
+        self.L_factors_flat = move.L_factors_flat^
+        self.var_diag_flat = move.var_diag_flat^
+        self.noise_per_task = move.noise_per_task^
+        self.mean_per_task = move.mean_per_task^
+        self.alpha_blocked = move.alpha_blocked^
+        self.nll_history = move.nll_history^
+        self.iter_times_ns = move.iter_times_ns^
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.num_tasks = move.num_tasks
+        self.num_latents = move.num_latents
+        self.n = move.n
+        self.precond_rebuild_count = move.precond_rebuild_count
 
 
 # =============================================================================
@@ -164,7 +164,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
 
     var _ctx: DeviceContext
 
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         providers: UnsafePointer[ErasedJITProvider, MutAnyOrigin],
@@ -233,27 +233,27 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
         self._temp_kx_v = ctx.enqueue_create_buffer[float_dtype](n_data * num_tasks * max_num_cols)
         ctx.synchronize()
 
-    fn __moveinit__(out self, owned other: Self):
-        self._ctx = other._ctx
-        self._providers = other._providers
-        self._num_latents = other._num_latents
-        self._num_tasks = other._num_tasks
-        self._n_data = other._n_data
-        self._param_offsets = other._param_offsets
-        self._total_gradient_params = other._total_gradient_params
-        self._A_host = other._A_host^
-        self._A_device = other._A_device^
-        self._noise_host = other._noise_host^
-        self._noise_device = other._noise_device^
-        self._has_fixed_noise = other._has_fixed_noise
-        self._fixed_noise_host = other._fixed_noise_host^
-        self._fixed_noise_device = other._fixed_noise_device^
-        self._temp_kx_v = other._temp_kx_v^
+    def __init__(out self, *, deinit move: Self):
+        self._ctx = move._ctx
+        self._providers = move._providers
+        self._num_latents = move._num_latents
+        self._num_tasks = move._num_tasks
+        self._n_data = move._n_data
+        self._param_offsets = move._param_offsets
+        self._total_gradient_params = move._total_gradient_params
+        self._A_host = move._A_host^
+        self._A_device = move._A_device^
+        self._noise_host = move._noise_host^
+        self._noise_device = move._noise_device^
+        self._has_fixed_noise = move._has_fixed_noise
+        self._fixed_noise_host = move._fixed_noise_host^
+        self._fixed_noise_device = move._fixed_noise_device^
+        self._temp_kx_v = move._temp_kx_v^
         # Nullify source
-        other._param_offsets = UnsafePointer[Int, MutAnyOrigin]()
-        other._num_latents = 0
+        move._param_offsets = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling()
+        move._num_latents = 0
 
-    fn __del__(owned self):
+    def __del__(deinit self):
         if self._param_offsets:
             self._param_offsets.free()
 
@@ -261,7 +261,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
     # Internal helpers
     # =========================================================================
 
-    fn _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
+    def _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
         """Map global param_index to (latent_index, local_param_index)."""
         for s in range(self._num_latents):
             if param_index < self._param_offsets[s + 1]:
@@ -272,7 +272,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
     # GradientProvider trait implementation
     # =========================================================================
 
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -311,7 +311,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
             self._ctx.enqueue_function[kernel_lmc_accumulate_batched](
                 out_ptr,
                 self._temp_kx_v.unsafe_ptr(),
-                self._A_device.unsafe_ptr().offset(s * TT),
+                ((self._A_device.unsafe_ptr()) + (s * TT)),
                 n, T, nT, num_cols,
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
             )
@@ -329,7 +329,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
             )
 
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -370,7 +370,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
         self._ctx.enqueue_function[kernel_lmc_accumulate_batched](
             out_ptr,
             self._temp_kx_v.unsafe_ptr(),
-            self._A_device.unsafe_ptr().offset(s * TT),
+            ((self._A_device.unsafe_ptr()) + (s * TT)),
             n, T, nT, num_cols,
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
@@ -378,16 +378,16 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
         if sync:
             self._ctx.synchronize()
 
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         return self._total_gradient_params
 
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self._n_data * self._num_tasks
 
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self._ctx
 
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return minimum per-task noise."""
         var min_noise = self._noise_host.unsafe_ptr()[0]
         for t in range(1, self._num_tasks):
@@ -395,7 +395,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
                 min_noise = self._noise_host.unsafe_ptr()[t]
         return min_noise
 
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return max diagonal value: max_t sum_s A_s[t,t]."""
         var TT = self._num_tasks * self._num_tasks
         var max_val = Float32(0.0)
@@ -407,7 +407,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
                 max_val = diag_t
         return max_val
 
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -428,17 +428,17 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
 
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return training data pointer from first provider."""
         return self._providers[0].get_x_ptr()
 
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         for s in range(self._num_latents):
             if not self._providers[s].supports_fused_gradient():
                 return False
         return True
 
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -469,7 +469,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
         )
 
         for c in range(num_cols):
-            var v_col = v_ptr.offset(c * nT)
+            var v_col = ((v_ptr) + (c * nT))
             for s in range(self._num_latents):
                 var num_params_s = self._param_offsets[s + 1] - self._param_offsets[s]
                 var param_offset_s = self._param_offsets[s]
@@ -480,7 +480,7 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
                 self._ctx.enqueue_function[kernel_lmc_fused_grad_accumulate](
                     out_ptr,
                     temp_fused_grad.unsafe_ptr(),
-                    self._A_device.unsafe_ptr().offset(s * TT),
+                    ((self._A_device.unsafe_ptr()) + (s * TT)),
                     n,
                     T,
                     nT,
@@ -495,10 +495,10 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
         self._ctx.synchronize()
         _ = temp_fused_grad
 
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
 
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -507,10 +507,10 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
     ) raises:
         raise Error("fused_ls_os not supported for JIT LMC")
 
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
 
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -524,16 +524,16 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
     # LMC-specific accessors
     # =========================================================================
 
-    fn get_param_offset(self, latent_index: Int) -> Int:
+    def get_param_offset(self, latent_index: Int) -> Int:
         return self._param_offsets[latent_index]
 
-    fn get_num_latents(self) -> Int:
+    def get_num_latents(self) -> Int:
         return self._num_latents
 
-    fn get_num_tasks(self) -> Int:
+    def get_num_tasks(self) -> Int:
         return self._num_tasks
 
-    fn get_n_data(self) -> Int:
+    def get_n_data(self) -> Int:
         return self._n_data
 
 
@@ -542,11 +542,11 @@ struct JITLMCGradientAdapter(GradientProvider, Movable):
 # =============================================================================
 
 
-fn _compute_A_from_L(
+def _compute_A_from_L(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],
     T: Int,
-    var_diag_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    var_diag_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
 ):
     """Compute A = L @ L^T + diag(v) from lower-triangular L."""
     for i in range(T):
@@ -560,7 +560,7 @@ fn _compute_A_from_L(
             A_ptr[i * T + j] = val
 
 
-fn _cholesky_of_A(
+def _cholesky_of_A(
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],
     C_ptr: UnsafePointer[Float32, MutAnyOrigin],
     T: Int,
@@ -569,7 +569,7 @@ fn _cholesky_of_A(
     return cholesky_decompose(A_ptr, T, C_ptr)
 
 
-fn _softplus_derivative(x: Float32) -> Float32:
+def _softplus_derivative(x: Float32) -> Float32:
     """Derivative of softplus: sigmoid(x) = 1 / (1 + exp(-x))."""
     return Float32(1.0) / (Float32(1.0) + math_exp(-x))
 
@@ -579,7 +579,7 @@ fn _softplus_derivative(x: Float32) -> Float32:
 # =============================================================================
 
 
-fn _compute_A_and_noise_gradients_jit(
+def _compute_A_and_noise_gradients_jit(
     ctx: DeviceContext,
     providers: UnsafePointer[ErasedJITProvider, MutAnyOrigin],
     bbmm_result: UnifiedBBMMResult,
@@ -611,19 +611,19 @@ fn _compute_A_and_noise_gradients_jit(
         for t in range(T):
             ctx.enqueue_function[kernel_copy](
                 temp_v.unsafe_ptr(),
-                bbmm_result.solution.unsafe_ptr().offset(t * n), n,
+                ((bbmm_result.solution.unsafe_ptr()) + (t * n)), n,
                 grid_dim=((n + 255) // 256,), block_dim=(256,),
             )
             providers[s].forward_matvec(
-                kx_alpha.unsafe_ptr().offset(t * n), temp_v.unsafe_ptr(), 1
+                ((kx_alpha.unsafe_ptr()) + (t * n)), temp_v.unsafe_ptr(), 1
             )
 
         # Data term: G_A[s, i, j] = -alpha_i^T @ K_X_s @ alpha_j
         for i in range(T):
             for j in range(T):
                 ctx.enqueue_function[kernel_dot_batched](
-                    bbmm_result.solution.unsafe_ptr().offset(i * n),
-                    kx_alpha.unsafe_ptr().offset(j * n),
+                    ((bbmm_result.solution.unsafe_ptr()) + (i * n)),
+                    ((kx_alpha.unsafe_ptr()) + (j * n)),
                     dot_result_device.unsafe_ptr(), n, 1,
                     grid_dim=(1, 1), block_dim=(256, 1),
                 )
@@ -636,7 +636,7 @@ fn _compute_A_and_noise_gradients_jit(
             for j in range(T):
                 ctx.enqueue_function[kernel_copy](
                     temp_v.unsafe_ptr(),
-                    bbmm_result.right_factors.unsafe_ptr().offset(k * nT + j * n), n,
+                    ((bbmm_result.right_factors.unsafe_ptr()) + (k * nT + j * n)), n,
                     grid_dim=((n + 255) // 256,), block_dim=(256,),
                 )
                 providers[s].forward_matvec(
@@ -645,7 +645,7 @@ fn _compute_A_and_noise_gradients_jit(
 
                 for i in range(T):
                     ctx.enqueue_function[kernel_dot_batched](
-                        bbmm_result.probe_solutions.unsafe_ptr().offset(k * nT + i * n),
+                        ((bbmm_result.probe_solutions.unsafe_ptr()) + (k * nT + i * n)),
                         kx_rf_j.unsafe_ptr(),
                         dot_result_device.unsafe_ptr(), n, 1,
                         grid_dim=(1, 1), block_dim=(256, 1),
@@ -661,8 +661,8 @@ fn _compute_A_and_noise_gradients_jit(
     # ---- Per-task noise gradients ----
     for t in range(T):
         ctx.enqueue_function[kernel_dot_batched](
-            bbmm_result.solution.unsafe_ptr().offset(t * n),
-            bbmm_result.solution.unsafe_ptr().offset(t * n),
+            ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
+            ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
             dot_result_device.unsafe_ptr(), n, 1,
             grid_dim=(1, 1), block_dim=(256, 1),
         )
@@ -673,8 +673,8 @@ fn _compute_A_and_noise_gradients_jit(
         var trace_sum = Float32(0.0)
         for k in range(num_probes):
             ctx.enqueue_function[kernel_dot_batched](
-                bbmm_result.probe_solutions.unsafe_ptr().offset(k * nT + t * n),
-                bbmm_result.right_factors.unsafe_ptr().offset(k * nT + t * n),
+                ((bbmm_result.probe_solutions.unsafe_ptr()) + (k * nT + t * n)),
+                ((bbmm_result.right_factors.unsafe_ptr()) + (k * nT + t * n)),
                 dot_result_device.unsafe_ptr(), n, 1,
                 grid_dim=(1, 1), block_dim=(256, 1),
             )
@@ -696,16 +696,16 @@ fn _compute_A_and_noise_gradients_jit(
 # =============================================================================
 
 
-fn train_lmc_jit(
+def train_lmc_jit(
     providers: UnsafePointer[ErasedJITProvider, MutAnyOrigin],
     ctx: DeviceContext,
     y_blocked_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     num_tasks: Int,
     num_latents: Int,
-    params_per_latent: UnsafePointer[UnsafePointer[Float32, MutAnyOrigin]],
-    num_params_per_latent: UnsafePointer[Int],
-    trainable_masks_per_latent: UnsafePointer[UnsafePointer[Bool, MutAnyOrigin]],
+    params_per_latent: UnsafePointer[UnsafePointer[Float32, MutAnyOrigin], MutAnyOrigin],
+    num_params_per_latent: UnsafePointer[Int, MutAnyOrigin],
+    trainable_masks_per_latent: UnsafePointer[UnsafePointer[Bool, MutAnyOrigin], MutAnyOrigin],
     initial_noise_per_task_ptr: UnsafePointer[Float32, MutAnyOrigin],
     fixed_noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     has_fixed_noise: Bool,
@@ -851,7 +851,7 @@ fn train_lmc_jit(
 
     var pc_holders = alloc[PivotedCholeskyPrecond](R)
     for s in range(R):
-        var pc_base = providers.offset(s)[].clone()
+        var pc_base = ((providers) + (s))[].clone()
         pc_base.update_noise(Float32(0))
         var pc = build_pivoted_cholesky_precond_unified(
             pc_base,
@@ -1005,8 +1005,8 @@ fn train_lmc_jit(
             var N_s = num_params_per_latent[s]
             for p in range(N_s):
                 params_buf.unsafe_ptr()[p] = softplus(raw_params_per_latent[s][p])
-            providers.offset(s)[].update_params(params_buf.unsafe_ptr())
-            providers.offset(s)[].update_noise(Float32(0))  # Noise handled by adapter
+            ((providers) + (s))[].update_params(params_buf.unsafe_ptr())
+            ((providers) + (s))[].update_noise(Float32(0))  # Noise handled by adapter
 
         var current_noise = alloc[Float32](T)
         for t in range(T):
@@ -1069,7 +1069,7 @@ fn train_lmc_jit(
             if verbose and iteration > 0:
                 print("  Rebuilding LMC preconditioner at iter", iteration)
             for s in range(R):
-                var pc_base = providers.offset(s)[].clone()
+                var pc_base = ((providers) + (s))[].clone()
                 pc_base.update_noise(Float32(0))
                 var new_pc = build_pivoted_cholesky_precond_unified(
                     pc_base,
@@ -1235,26 +1235,31 @@ fn train_lmc_jit(
         # ==================================================================
         # 3g. Adam updates for all parameters
         # ==================================================================
-        fn _clip(val: Float32) -> Float32:
-            if val > grad_clip_val:
-                return grad_clip_val
-            elif val < -grad_clip_val:
-                return -grad_clip_val
+        def _clip(val: Float32, clip_value: Float32) -> Float32:
+            if val > clip_value:
+                return clip_value
+            elif val < -clip_value:
+                return -clip_value
             return val
 
-        fn _adam_update(
+        def _adam_update(
             m_ptr: UnsafePointer[Float32, MutAnyOrigin],
             v_ptr: UnsafePointer[Float32, MutAnyOrigin],
             idx: Int,
             g: Float32,
+            step: Int,
+            beta1_value: Float32,
+            beta2_value: Float32,
+            learning_rate_value: Float32,
+            eps_value: Float32,
         ) -> Float32:
-            var m = beta1 * m_ptr[idx] + (Float32(1.0) - beta1) * g
-            var v = beta2 * v_ptr[idx] + (Float32(1.0) - beta2) * g * g
+            var m = beta1_value * m_ptr[idx] + (Float32(1.0) - beta1_value) * g
+            var v = beta2_value * v_ptr[idx] + (Float32(1.0) - beta2_value) * g * g
             m_ptr[idx] = m
             v_ptr[idx] = v
-            var mh = m / (Float32(1.0) - pow_float32(beta1, t_step))
-            var vh = v / (Float32(1.0) - pow_float32(beta2, t_step))
-            return -learning_rate * mh / (sqrt(vh) + eps)
+            var mh = m / (Float32(1.0) - pow_float32(beta1_value, step))
+            var vh = v / (Float32(1.0) - pow_float32(beta2_value, step))
+            return -learning_rate_value * mh / (sqrt(vh) + eps_value)
 
         var adam_idx = 0
 
@@ -1263,14 +1268,14 @@ fn train_lmc_jit(
             var p_offset = lmc_adapter.get_param_offset(s)
             for p in range(num_params_per_latent[s]):
                 if trainable_masks_per_latent[s][p]:
-                    var grad_raw = _clip(bbmm_result.gradients[p_offset + p]) * _softplus_derivative(raw_params_per_latent[s][p])
-                    raw_params_per_latent[s][p] += _adam_update(m_adam, v_adam, adam_idx, grad_raw)
+                    var grad_raw = _clip(bbmm_result.gradients[p_offset + p], grad_clip_val) * _softplus_derivative(raw_params_per_latent[s][p])
+                    raw_params_per_latent[s][p] += _adam_update(m_adam, v_adam, adam_idx, grad_raw, t_step, beta1, beta2, learning_rate, eps)
                 adam_idx += 1
 
         # Per-task noise with softplus chain rule
         for t in range(T):
-            var gn = _clip(grad_noise_per_task[t]) * _softplus_derivative(raw_noise[t])
-            raw_noise[t] += _adam_update(m_adam, v_adam, adam_idx, gn)
+            var gn = _clip(grad_noise_per_task[t], grad_clip_val) * _softplus_derivative(raw_noise[t])
+            raw_noise[t] += _adam_update(m_adam, v_adam, adam_idx, gn, t_step, beta1, beta2, learning_rate, eps)
             adam_idx += 1
 
         # L_s off-diagonal (unconstrained) and diagonal (through softplus)
@@ -1281,15 +1286,15 @@ fn train_lmc_jit(
                     var grad_L_ij = Float32(0.0)
                     for b in range(T):
                         grad_L_ij += G_A_all[s * TT + i * T + b] * L_all[s * TT + b * T + j]
-                    grad_L_ij = _clip(Float32(2.0) * grad_L_ij)
+                    grad_L_ij = _clip(Float32(2.0) * grad_L_ij, grad_clip_val)
 
                     if i == j:
                         # Diagonal: chain rule through softplus
                         var grad_raw_diag = grad_L_ij * _softplus_derivative(raw_L_diag[s * T + i])
-                        raw_L_diag[s * T + i] += _adam_update(m_adam, v_adam, adam_idx, grad_raw_diag)
+                        raw_L_diag[s * T + i] += _adam_update(m_adam, v_adam, adam_idx, grad_raw_diag, t_step, beta1, beta2, learning_rate, eps)
                     else:
                         # Off-diagonal: unconstrained
-                        L_all[s * TT + i * T + j] += _adam_update(m_adam, v_adam, adam_idx, grad_L_ij)
+                        L_all[s * TT + i * T + j] += _adam_update(m_adam, v_adam, adam_idx, grad_L_ij, t_step, beta1, beta2, learning_rate, eps)
                     adam_idx += 1
                 # Skip upper triangular (zero gradient)
                 for j in range(i + 1, T):
@@ -1298,8 +1303,8 @@ fn train_lmc_jit(
         # var_diag gradients: dNLL/d(raw_v_s[i]) = G_A[s,i,i] * softplus'(raw_v[i])
         for s in range(R):
             for i in range(T):
-                var g_diag = _clip(G_A_all[s * TT + i * T + i]) * _softplus_derivative(raw_var_diag[s * T + i])
-                raw_var_diag[s * T + i] += _adam_update(m_adam, v_adam, adam_idx, g_diag)
+                var g_diag = _clip(G_A_all[s * TT + i * T + i], grad_clip_val) * _softplus_derivative(raw_var_diag[s * T + i])
+                raw_var_diag[s * T + i] += _adam_update(m_adam, v_adam, adam_idx, g_diag, t_step, beta1, beta2, learning_rate, eps)
                 adam_idx += 1
 
         # Per-task mean gradient: d(NLL)/d(mean_t) = -sum_i alpha[t*n+i] / nT
@@ -1307,8 +1312,8 @@ fn train_lmc_jit(
             var grad_mean_t = Float32(0.0)
             for i in range(n):
                 grad_mean_t -= sol_host[t * n + i]
-            grad_mean_t = _clip(grad_mean_t / Float32(nT))
-            raw_mean[t] += _adam_update(m_adam, v_adam, adam_idx, grad_mean_t)
+            grad_mean_t = _clip(grad_mean_t / Float32(nT), grad_clip_val)
+            raw_mean[t] += _adam_update(m_adam, v_adam, adam_idx, grad_mean_t, t_step, beta1, beta2, learning_rate, eps)
             adam_idx += 1
 
         # ==================================================================
@@ -1490,8 +1495,8 @@ fn train_lmc_jit(
     for s in range(R):
         for p in range(num_params_per_latent[s]):
             params_buf.unsafe_ptr()[p] = softplus(best_raw_params[s][p])
-        providers.offset(s)[].update_params(params_buf.unsafe_ptr())
-        providers.offset(s)[].update_noise(Float32(0))
+        ((providers) + (s))[].update_params(params_buf.unsafe_ptr())
+        ((providers) + (s))[].update_noise(Float32(0))
 
     # Cleanup
     for s in range(R):

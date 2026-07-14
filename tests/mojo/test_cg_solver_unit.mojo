@@ -20,12 +20,12 @@ from kernels.cg_solver import pcg_solve, cg_solve, CGResult, dispatch_forward_ma
 from kernels.constants import KERNEL_TYPE_RBF, KERNEL_TYPE_MATERN12, KERNEL_TYPE_MATERN32, KERNEL_TYPE_MATERN52
 
 
-fn has_gpu_accelerator() -> Bool:
+def has_gpu_accelerator() -> Bool:
     """Check if any supported GPU accelerator is available."""
     return has_nvidia_gpu_accelerator() or has_amd_gpu_accelerator() or has_apple_gpu_accelerator()
 
 
-fn test_cg_result_struct() raises -> Bool:
+def test_cg_result_struct() raises -> Bool:
     """Test CGResult struct creation and field access."""
     print("Test 1: CGResult struct...")
 
@@ -62,14 +62,14 @@ fn test_cg_result_struct() raises -> Bool:
     return passed
 
 
-fn test_placeholder_enum() -> Bool:
+def test_placeholder_enum() -> Bool:
     """Placeholder test (Jacobi enum was removed as dead code)."""
     print("Test 2: Placeholder (JACOBI enum removed)...")
     print("  PASS: No-op (Jacobi preconditioner was dead code, removed)")
     return True
 
 
-fn test_dispatch_forward_matvec_rbf() raises -> Bool:
+def test_dispatch_forward_matvec_rbf() raises -> Bool:
     """Test dispatch_forward_matvec with RBF kernel."""
     print("Test 3: dispatch_forward_matvec (RBF)...")
 
@@ -135,7 +135,7 @@ fn test_dispatch_forward_matvec_rbf() raises -> Bool:
     return passed
 
 
-fn test_dispatch_forward_matvec_matern() raises -> Bool:
+def test_dispatch_forward_matvec_matern() raises -> Bool:
     """Test dispatch_forward_matvec with Matérn kernels."""
     print("Test 4: dispatch_forward_matvec (Matérn)...")
 
@@ -229,7 +229,7 @@ fn test_dispatch_forward_matvec_matern() raises -> Bool:
     return passed
 
 
-fn test_dispatch_unknown_kernel() raises -> Bool:
+def test_dispatch_unknown_kernel() raises -> Bool:
     """Test dispatch_forward_matvec with invalid kernel type."""
     print("Test 5: dispatch_forward_matvec (unknown kernel)...")
 
@@ -267,7 +267,7 @@ fn test_dispatch_unknown_kernel() raises -> Bool:
         return False
 
 
-fn test_pcg_solve_basic() raises -> Bool:
+def test_pcg_solve_basic() raises -> Bool:
     """Test basic pcg_solve functionality."""
     print("Test 6: pcg_solve (basic)...")
 
@@ -336,7 +336,7 @@ fn test_pcg_solve_basic() raises -> Bool:
     return passed
 
 
-fn test_cg_solve_wrapper() raises -> Bool:
+def test_cg_solve_wrapper() raises -> Bool:
     """Test cg_solve convenience wrapper."""
     print("Test 7: cg_solve wrapper...")
 
@@ -393,7 +393,7 @@ fn test_cg_solve_wrapper() raises -> Bool:
     return passed
 
 
-fn main() raises:
+def main() raises:
     print()
     print("=" * 70)
     print("CG SOLVER UNIT TESTS")

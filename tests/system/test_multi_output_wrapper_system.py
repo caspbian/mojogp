@@ -6,12 +6,12 @@ Covers:
 - LMC (MultiOutputLMCGP): all kernel types, R=1/R=2/R=3, heterogeneous
   kernels, predictions with mean+variance, task covariance validation
 
-Test tiers:
-- minimal: core functionality, small configs
+    Test tiers:
+    - minimal: core functionality, focused configs
 - moderate: broader kernel/config coverage
 - full: all combinations
 
-All tests use n >= 500 with real training and prediction.
+All GP-training tests use n >= 2000 with real training and prediction.
 """
 
 import numpy as np
@@ -78,7 +78,7 @@ def generate_multi_output_data(
 class TestICMKernelTypes:
     """Test MultiOutputGP with all 8 kernel types."""
 
-    N_TRAIN = 500
+    N_TRAIN = 2000
     N_TEST = 50
     D = 5
     T = 2
@@ -188,8 +188,8 @@ class TestICMKernelTypes:
     def test_three_task_icm_trains_and_predicts(self, data):
         """Three-task ICM trains and predicts with correct shapes."""
         rng = np.random.RandomState(99)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 3).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 3).astype(np.float32)
         gp = MultiOutputGP(kernel="rbf")
         result = gp.fit(X, Y, max_iterations=20, verbose=False)
         mean, var = gp.predict(X[:10], return_var=True)
@@ -429,8 +429,8 @@ class TestICMPerTaskNoise:
     def test_icm_per_task_noise_trains_and_predicts(self):
         """ICM with per-task noise trains and predicts."""
         rng = np.random.RandomState(88)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 3).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 3).astype(np.float32)
 
         gp = MultiOutputGP(kernel="rbf")
         init_noise = np.array([0.01, 0.1, 0.5], dtype=np.float32)
@@ -486,8 +486,8 @@ class TestICMPredictionAccuracy:
     def test_icm_score_reports_accuracy_metrics(self):
         """MINIMAL: Score method works and returns per-task metrics."""
         rng = np.random.RandomState(22)
-        X = rng.randn(300, 5).astype(np.float32)
-        Y = rng.randn(300, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
         X_test = rng.randn(50, 5).astype(np.float32)
         Y_test = rng.randn(50, 2).astype(np.float32)
 
@@ -512,7 +512,7 @@ class TestICMPredictionAccuracy:
 class TestLMCKernelTypes:
     """Test MultiOutputLMCGP with various kernel types."""
 
-    N_TRAIN = 500
+    N_TRAIN = 2000
     N_TEST = 50
     D = 5
     T = 2
@@ -598,7 +598,7 @@ class TestLMCKernelTypes:
 class TestLMCMultipleLatents:
     """Test LMC with R>1 latents, homogeneous and heterogeneous kernels."""
 
-    N_TRAIN = 500
+    N_TRAIN = 2000
     N_TEST = 50
     D = 5
     T = 2
@@ -711,8 +711,8 @@ class TestLMCPredictionAccuracy:
     def test_lmc_nll_decreases_during_training(self):
         """MINIMAL: NLL decreases during LMC training."""
         rng = np.random.RandomState(33)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
 
         gp = MultiOutputLMCGP(kernels=["rbf", "matern52"])
         result = gp.fit(X, Y, max_iterations=40, verbose=False)
@@ -723,8 +723,8 @@ class TestLMCPredictionAccuracy:
     def test_lmc_task_covariance_is_positive_semidefinite(self):
         """MINIMAL: Effective task covariance B is PSD."""
         rng = np.random.RandomState(44)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
 
         gp = MultiOutputLMCGP(kernels=["rbf"])
         gp.fit(X, Y, max_iterations=30, verbose=False)
@@ -738,8 +738,8 @@ class TestLMCPredictionAccuracy:
     def test_lmc_latent_task_covariances_sum_to_total_covariance(self):
         """MINIMAL: sum(A_s) == B."""
         rng = np.random.RandomState(55)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 3).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 3).astype(np.float32)
 
         gp = MultiOutputLMCGP(kernels=["rbf", "matern52"])
         result = gp.fit(X, Y, max_iterations=30, verbose=False)
@@ -750,8 +750,8 @@ class TestLMCPredictionAccuracy:
     def test_lmc_score_reports_accuracy_metrics(self):
         """MINIMAL: Score method works for LMC."""
         rng = np.random.RandomState(66)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
         X_test = rng.randn(50, 5).astype(np.float32)
         Y_test = rng.randn(50, 2).astype(np.float32)
 
@@ -768,8 +768,8 @@ class TestLMCPredictionAccuracy:
     def test_lmc_prediction_std_matches_variance_sqrt(self):
         """MINIMAL: return_std gives sqrt(variance)."""
         rng = np.random.RandomState(77)
-        X = rng.randn(300, 5).astype(np.float32)
-        Y = rng.randn(300, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
         X_test = rng.randn(20, 5).astype(np.float32)
 
         gp = MultiOutputLMCGP(kernels=["rbf", "matern52"])
@@ -802,8 +802,8 @@ class TestLMCPerTaskNoise:
     def test_lmc_per_task_noise_trains_and_predicts(self):
         """LMC with per-task noise trains and predicts."""
         rng = np.random.RandomState(88)
-        X = rng.randn(500, 5).astype(np.float32)
-        Y = rng.randn(500, 3).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 3).astype(np.float32)
 
         gp = MultiOutputLMCGP(kernels=["rbf"])
         init_noise = np.array([0.01, 0.1, 0.5], dtype=np.float32)
@@ -828,8 +828,8 @@ class TestICMvsLMCR1:
     def test_lmc_and_icm_nll_are_same_order_on_shared_data(self):
         """MINIMAL: LMC R=1 and ICM produce comparable NLL."""
         rng = np.random.RandomState(99)
-        X = rng.randn(300, 5).astype(np.float32)
-        Y = rng.randn(300, 2).astype(np.float32)
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = rng.randn(2000, 2).astype(np.float32)
 
         gp_icm = MultiOutputGP(kernel="rbf")
         result_icm = gp_icm.fit(X, Y, max_iterations=40, verbose=False)
@@ -848,10 +848,10 @@ class TestICMvsLMCR1:
     def test_lmc_and_icm_predictions_are_same_order_on_shared_data(self):
         """MINIMAL: LMC R=1 and ICM predictions are in the same ballpark."""
         rng = np.random.RandomState(100)
-        X = rng.randn(300, 5).astype(np.float32)
-        Y = np.zeros((300, 2), dtype=np.float32)
-        Y[:, 0] = np.sin(X[:, 0]) + rng.randn(300).astype(np.float32) * 0.1
-        Y[:, 1] = np.cos(X[:, 1]) + rng.randn(300).astype(np.float32) * 0.1
+        X = rng.randn(2000, 5).astype(np.float32)
+        Y = np.zeros((2000, 2), dtype=np.float32)
+        Y[:, 0] = np.sin(X[:, 0]) + rng.randn(2000).astype(np.float32) * 0.1
+        Y[:, 1] = np.cos(X[:, 1]) + rng.randn(2000).astype(np.float32) * 0.1
         X_test = rng.randn(30, 5).astype(np.float32)
 
         gp_icm = MultiOutputGP(kernel="rbf")

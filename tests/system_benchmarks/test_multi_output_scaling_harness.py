@@ -10,7 +10,7 @@ import pytest
 from tests.benchmarks.comparison_policy import policy_for
 from tests.benchmarks.multi_output_scaling import run_multi_output_scaling_subprocess
 from tests.benchmarks.multi_output_timeout_policy import multi_output_scaling_timeout_s
-from tests.shared.subprocess_harness import run_isolated_case
+from tests.shared.subprocess_harness import IsolatedSubprocessError, run_isolated_case
 
 from .conftest import (
     assert_gpu_available,
@@ -175,10 +175,46 @@ def _run_sizes_for_framework(
     )
 
 
+def _allow_recorded_failure(*, framework: str, method: str, prediction_mode: str) -> bool:
+    return framework == "gpytorch" and method in {"materialized", "matrix_free"} and prediction_mode in {
+        "exact",
+        "love",
+    }
+
+
+def _record_or_raise_failure(
+    failures: list[dict[str, str]],
+    exc: IsolatedSubprocessError,
+    *,
+    framework: str,
+    method: str,
+    prediction_mode: str,
+    n_train: int,
+    d: int,
+) -> None:
+    if not _allow_recorded_failure(
+        framework=framework, method=method, prediction_mode=prediction_mode
+    ):
+        raise exc
+    error = exc.envelope.get("error", {}) if exc.envelope else {}
+    failures.append(
+        {
+            "framework": framework,
+            "method": method,
+            "prediction_mode": prediction_mode,
+            "n": str(n_train),
+            "d": str(d),
+            "error_type": str(error.get("type", type(exc).__name__)),
+            "error_message": str(error.get("message", exc)),
+        }
+    )
+
+
 @pytest.mark.multi_output
 @pytest.mark.speed
 @pytest.mark.memory
 @pytest.mark.accuracy
+@pytest.mark.release_candidate
 @requires_cuda
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_multi_output_scaling_benchmark(results_dir, method: str):
@@ -189,6 +225,7 @@ def test_multi_output_scaling_benchmark(results_dir, method: str):
         dims = dims[:1]
 
     results = []
+    failures: list[dict[str, str]] = []
     frameworks = (
         ["mojogp", "gpytorch"]
         if method == "materialized" and policy.published_cross_framework
@@ -220,16 +257,28 @@ def test_multi_output_scaling_benchmark(results_dir, method: str):
 
                 for framework in frameworks:
                     for n_train in fair_sizes:
-                        benchmark = _run_case_subprocess(
-                            framework=framework,
-                            prediction_mode=prediction_mode,
-                            method=method,
-                            n_train=n_train,
-                            d=d,
-                            num_tasks=num_tasks,
-                            tier=tier,
-                            results_dir=results_dir,
-                        )
+                        try:
+                            benchmark = _run_case_subprocess(
+                                framework=framework,
+                                prediction_mode=prediction_mode,
+                                method=method,
+                                n_train=n_train,
+                                d=d,
+                                num_tasks=num_tasks,
+                                tier=tier,
+                                results_dir=results_dir,
+                            )
+                        except IsolatedSubprocessError as exc:
+                            _record_or_raise_failure(
+                                failures,
+                                exc,
+                                framework=framework,
+                                method=method,
+                                prediction_mode=prediction_mode,
+                                n_train=n_train,
+                                d=d,
+                            )
+                            continue
                         print_result(
                             benchmark,
                             title=(
@@ -280,16 +329,28 @@ def test_multi_output_scaling_benchmark(results_dir, method: str):
                 if _quick_enabled():
                     framework_sizes = framework_sizes[:1]
                 for n_train in framework_sizes:
-                    benchmark = _run_case_subprocess(
-                        framework=framework,
-                        prediction_mode=prediction_mode,
-                        method=method,
-                        n_train=n_train,
-                        d=d,
-                        num_tasks=num_tasks,
-                        tier=tier,
-                        results_dir=results_dir,
-                    )
+                    try:
+                        benchmark = _run_case_subprocess(
+                            framework=framework,
+                            prediction_mode=prediction_mode,
+                            method=method,
+                            n_train=n_train,
+                            d=d,
+                            num_tasks=num_tasks,
+                            tier=tier,
+                            results_dir=results_dir,
+                        )
+                    except IsolatedSubprocessError as exc:
+                        _record_or_raise_failure(
+                            failures,
+                            exc,
+                            framework=framework,
+                            method=method,
+                            prediction_mode=prediction_mode,
+                            n_train=n_train,
+                            d=d,
+                        )
+                        continue
                     print_result(
                         benchmark,
                         title=(
@@ -305,6 +366,8 @@ def test_multi_output_scaling_benchmark(results_dir, method: str):
                     results.append(benchmark)
 
     save_summary_report(results, results_dir, f"multi_output_scaling_{method}")
+    for failure in failures:
+        print(f"Recorded comparator failure: {failure}")
 
     for d in dims:
         for framework in frameworks:

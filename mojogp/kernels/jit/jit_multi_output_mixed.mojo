@@ -6,12 +6,12 @@ copyable JIT provider view that stores raw categorical-state pointers while the
 owning CategoricalCorrelationState stays alive in the binding/training scope.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt, ceildiv, exp as math_exp
-from time import perf_counter_ns
-from gpu import block_idx, thread_idx
-from python import PythonObject
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt, ceildiv, exp as math_exp
+from std.time import perf_counter_ns
+from std.gpu import block_idx, thread_idx
+from std.python import PythonObject
 
 from kernels.constants import float_dtype
 from kernels.categorical_state import CategoricalCorrelationState
@@ -34,7 +34,7 @@ from kernels.cg_solver import kernel_dot_batched
 from kernels.jit.jit_progress import emit_progress_event, progress_interval_should_emit
 
 
-fn _fill_scalar[BLOCK: Int](
+def _fill_scalar[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     val: Float32,
     n: Int,
@@ -45,7 +45,7 @@ fn _fill_scalar[BLOCK: Int](
     out_ptr[i] = val
 
 
-fn _copy_cat_test_block_variable_major[BLOCK: Int](
+def _copy_cat_test_block_variable_major[BLOCK: Int](
     out_ptr: UnsafePointer[Int32, MutAnyOrigin],
     in_ptr: UnsafePointer[Int32, MutAnyOrigin],
     num_cat_vars: Int,
@@ -62,7 +62,7 @@ fn _copy_cat_test_block_variable_major[BLOCK: Int](
     out_ptr[idx] = in_ptr[var_idx * full_n_test + block_start + local_col]
 
 
-fn build_mixed_cross_covariance_host_jit(
+def build_mixed_cross_covariance_host_jit(
     provider: MixedKroneckerBaseProviderView,
     ctx: DeviceContext,
     x_test_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -136,7 +136,7 @@ fn build_mixed_cross_covariance_host_jit(
     return K_cross_host^
 
 
-fn _copy_slice[BLOCK: Int](
+def _copy_slice[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     offset: Int,
@@ -159,6 +159,7 @@ struct MixedMultiOutputJITResult(Movable):
     var alpha_blocked: List[Float32]
     var nll_history: List[Float32]
     var cg_iterations_history: List[Int]
+    var iter_times_ns: List[Int]
     var final_nll: Float32
     var iterations: Int
     var converged: Bool
@@ -167,7 +168,7 @@ struct MixedMultiOutputJITResult(Movable):
     var n: Int
     var precond_rebuild_count: Int
 
-    fn __init__(
+    def __init__(
         out self,
         var final_params: List[Float32],
         var cat_params: List[Float32],
@@ -179,6 +180,7 @@ struct MixedMultiOutputJITResult(Movable):
         var alpha_blocked: List[Float32],
         var nll_history: List[Float32],
         var cg_iterations_history: List[Int],
+        var iter_times_ns: List[Int],
         final_nll: Float32,
         iterations: Int,
         converged: Bool,
@@ -197,6 +199,7 @@ struct MixedMultiOutputJITResult(Movable):
         self.alpha_blocked = alpha_blocked^
         self.nll_history = nll_history^
         self.cg_iterations_history = cg_iterations_history^
+        self.iter_times_ns = iter_times_ns^
         self.final_nll = final_nll
         self.iterations = iterations
         self.converged = converged
@@ -205,24 +208,25 @@ struct MixedMultiOutputJITResult(Movable):
         self.n = n
         self.precond_rebuild_count = precond_rebuild_count
 
-    fn __moveinit__(out self, owned other: Self):
-        self.final_params = other.final_params^
-        self.cat_params = other.cat_params^
-        self.num_kernel_params = other.num_kernel_params
-        self.outputscale = other.outputscale
-        self.noise_per_task = other.noise_per_task^
-        self.B_flat = other.B_flat^
-        self.mean_per_task = other.mean_per_task^
-        self.alpha_blocked = other.alpha_blocked^
-        self.nll_history = other.nll_history^
-        self.cg_iterations_history = other.cg_iterations_history^
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.num_tasks = other.num_tasks
-        self.task_rank = other.task_rank
-        self.n = other.n
-        self.precond_rebuild_count = other.precond_rebuild_count
+    def __init__(out self, *, deinit move: Self):
+        self.final_params = move.final_params^
+        self.cat_params = move.cat_params^
+        self.num_kernel_params = move.num_kernel_params
+        self.outputscale = move.outputscale
+        self.noise_per_task = move.noise_per_task^
+        self.B_flat = move.B_flat^
+        self.mean_per_task = move.mean_per_task^
+        self.alpha_blocked = move.alpha_blocked^
+        self.nll_history = move.nll_history^
+        self.cg_iterations_history = move.cg_iterations_history^
+        self.iter_times_ns = move.iter_times_ns^
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.num_tasks = move.num_tasks
+        self.task_rank = move.task_rank
+        self.n = move.n
+        self.precond_rebuild_count = move.precond_rebuild_count
 
 
 struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
@@ -233,9 +237,9 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
     var levels_ptr: UnsafePointer[Int32, MutAnyOrigin]
     var num_cat_vars: Int
 
-    fn __init__(
+    def __init__(
         out self,
-        owned provider: ErasedJITProvider,
+        var provider: ErasedJITProvider,
         cat_state: CategoricalCorrelationState,
     ):
         self.provider = provider^
@@ -245,23 +249,23 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
         self.levels_ptr = cat_state.get_levels_device_ptr()
         self.num_cat_vars = cat_state.num_cat_vars
 
-    fn __copyinit__(out self, existing: Self):
-        self.provider = existing.provider.clone()
-        self.cat_indices_ptr = existing.cat_indices_ptr
-        self.corr_flat_ptr = existing.corr_flat_ptr
-        self.offsets_ptr = existing.offsets_ptr
-        self.levels_ptr = existing.levels_ptr
-        self.num_cat_vars = existing.num_cat_vars
+    def __init__(out self, *, copy: Self):
+        self.provider = copy.provider.clone()
+        self.cat_indices_ptr = copy.cat_indices_ptr
+        self.corr_flat_ptr = copy.corr_flat_ptr
+        self.offsets_ptr = copy.offsets_ptr
+        self.levels_ptr = copy.levels_ptr
+        self.num_cat_vars = copy.num_cat_vars
 
-    fn __moveinit__(out self, owned other: Self):
-        self.provider = other.provider^
-        self.cat_indices_ptr = other.cat_indices_ptr
-        self.corr_flat_ptr = other.corr_flat_ptr
-        self.offsets_ptr = other.offsets_ptr
-        self.levels_ptr = other.levels_ptr
-        self.num_cat_vars = other.num_cat_vars
+    def __init__(out self, *, deinit move: Self):
+        self.provider = move.provider^
+        self.cat_indices_ptr = move.cat_indices_ptr
+        self.corr_flat_ptr = move.corr_flat_ptr
+        self.offsets_ptr = move.offsets_ptr
+        self.levels_ptr = move.levels_ptr
+        self.num_cat_vars = move.num_cat_vars
 
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -279,28 +283,28 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
             self.provider.get_noise(),
         )
 
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
 
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
 
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
 
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         return self.provider.get_diagonal_value()
 
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self.provider.extract_diagonal(diag_ptr)
 
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
 
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -336,13 +340,13 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
         ctx.synchronize()
         _ = temp
 
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         return self.provider.num_gradient_params()
 
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         return False
 
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -359,13 +363,13 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
             num_cols,
         )
 
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
 
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
 
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -374,7 +378,7 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
     ) raises:
         pass
 
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -384,22 +388,22 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
     ) raises:
         pass
 
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self.provider.update_params(params_host_ptr)
 
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         self.provider.update_noise(noise)
 
-    fn get_noise_mode(self) -> Int:
+    def get_noise_mode(self) -> Int:
         return self.provider.get_noise_mode()
 
-    fn get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_noise_vector_ptr()
 
-    fn refresh_materialization(mut self) raises:
+    def refresh_materialization(mut self) raises:
         self.provider.mixed_materialize(
             self.cat_indices_ptr,
             self.corr_flat_ptr,
@@ -408,7 +412,7 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
             self.num_cat_vars,
         )
 
-    fn mixed_cross_matvec(
+    def mixed_cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -432,7 +436,7 @@ struct MixedKroneckerBaseProviderView(JITGradientProvider, Copyable, Movable):
         )
 
 
-fn _apply_cat_gradient_kronecker(
+def _apply_cat_gradient_kronecker(
     mixed_provider: MixedKroneckerBaseProviderView,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     temp_base_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -474,9 +478,9 @@ fn _apply_cat_gradient_kronecker(
     mixed_provider.provider.get_ctx().synchronize()
 
 
-fn train_multi_output_mixed_jit(
-    owned provider: ErasedJITProvider,
-    owned cat_state: CategoricalCorrelationState,
+def train_multi_output_mixed_jit(
+    var provider: ErasedJITProvider,
+    var cat_state: CategoricalCorrelationState,
     ctx: DeviceContext,
     y_blocked_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -549,6 +553,7 @@ fn train_multi_output_mixed_jit(
     var actual_iters = 0
     var nll_history = List[Float32]()
     var cg_iterations_history = List[Int]()
+    var iter_times_ns = List[Int]()
 
     var best_raw_params = List[Float32]()
     for p in range(num_kernel_params):
@@ -839,11 +844,11 @@ fn train_multi_output_mixed_jit(
         for j in range(num_probes):
             kron_provider.base_provider.forward_matvec(
                 kx_rf_batch.unsafe_ptr(),
-                bbmm_result.right_factors.unsafe_ptr().offset(j * nT),
+                ((bbmm_result.right_factors.unsafe_ptr()) + (j * nT)),
                 T,
             )
             ctx.enqueue_function[kernel_dot_matrix](
-                bbmm_result.probe_solutions.unsafe_ptr().offset(j * nT),
+                ((bbmm_result.probe_solutions.unsafe_ptr()) + (j * nT)),
                 kx_rf_batch.unsafe_ptr(),
                 dot_matrix_device.unsafe_ptr(),
                 n,
@@ -867,8 +872,8 @@ fn train_multi_output_mixed_jit(
         var grad_noise = List[Float32]()
         for t in range(T):
             ctx.enqueue_function[kernel_dot_batched](
-                bbmm_result.solution.unsafe_ptr().offset(t * n),
-                bbmm_result.solution.unsafe_ptr().offset(t * n),
+                ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
+                ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
                 dot_result_device.unsafe_ptr(),
                 n,
                 1,
@@ -882,8 +887,8 @@ fn train_multi_output_mixed_jit(
             var trace_sum = Float32(0)
             for j in range(num_probes):
                 ctx.enqueue_function[kernel_dot_batched](
-                    bbmm_result.probe_solutions.unsafe_ptr().offset(j * nT + t * n),
-                    bbmm_result.right_factors.unsafe_ptr().offset(j * nT + t * n),
+                    ((bbmm_result.probe_solutions.unsafe_ptr()) + (j * nT + t * n)),
+                    ((bbmm_result.right_factors.unsafe_ptr()) + (j * nT + t * n)),
                     dot_result_device.unsafe_ptr(),
                     n,
                     1,
@@ -1058,6 +1063,7 @@ fn train_multi_output_mixed_jit(
                             precond_rebuild_count=precond_rebuild_count,
                             converged=converged,
                         )
+                    iter_times_ns.append(Int(perf_counter_ns() - iter_start))
                     break
 
         if progress_enabled and progress_interval_should_emit(iteration, max_iterations, progress_interval):
@@ -1078,6 +1084,8 @@ fn train_multi_output_mixed_jit(
                 precond_rank=precond.rank,
                 precond_rebuild_count=precond_rebuild_count,
             )
+
+        iter_times_ns.append(Int(perf_counter_ns() - iter_start))
 
         _ = noise_host
         _ = bbmm_result
@@ -1137,6 +1145,7 @@ fn train_multi_output_mixed_jit(
         alpha_blocked^,
         nll_history^,
         cg_iterations_history^,
+        iter_times_ns^,
         best_nll_seen,
         actual_iters,
         converged,
@@ -1147,7 +1156,7 @@ fn train_multi_output_mixed_jit(
     )
 
 
-fn predict_variance_mixed_jit(
+def predict_variance_mixed_jit(
     provider: MixedKroneckerBaseProviderView,
     ctx: DeviceContext,
     x_test_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1237,7 +1246,7 @@ fn predict_variance_mixed_jit(
         var K_cross_host = build_mixed_cross_covariance_host_jit(
             provider_local,
             ctx,
-            x_test_device_ptr.offset(test_start * x_test_dim),
+            ((x_test_device_ptr) + (test_start * x_test_dim)),
             cat_block_device.unsafe_ptr(),
             n_train,
             active_cols,
@@ -1247,7 +1256,7 @@ fn predict_variance_mixed_jit(
             var solve_host = solve_single_rhs_deterministic_host_jit(
                 provider_local,
                 ctx,
-                K_cross_host.unsafe_ptr().offset(j * n_train),
+                ((K_cross_host.unsafe_ptr()) + (j * n_train)),
                 n_train,
                 max_cg_iter,
                 cg_tol,

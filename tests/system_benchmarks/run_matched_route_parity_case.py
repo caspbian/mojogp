@@ -28,7 +28,10 @@ from tests.shared.benchmarking.metrics import (
     r_squared,
     sharpness,
 )
-from tests.shared.benchmarking.mojogp_runners import normalize_single_output_benchmark_hparams
+from tests.shared.benchmarking.mojogp_runners import (
+    direct_iteration_timing_payload,
+    normalize_single_output_benchmark_hparams,
+)
 from tests.shared.benchmarking.report import save_result_artifact
 from tests.shared.benchmarking.result_types import AccuracyResult, BenchmarkResult, HyperparameterResult, MemoryResult, SpeedResult
 from tests.shared.subprocess_harness import run_child_main
@@ -196,11 +199,12 @@ def _run_mojogp(dataset, *, method: str, prediction_mode: str, n: int, d: int, s
         memory_stats["exact_prediction_peak_gpu_mb"] = memory_stats["prediction_peak_gpu_mb"]
         memory_stats["exact_prediction_delta_gpu_mb"] = memory_stats["prediction_delta_gpu_mb"]
     params = normalize_single_output_benchmark_hparams(model.get_learned_params())
+    iter_timing = direct_iteration_timing_payload(train_result.iter_times_ms)
     config = _config(framework="mojogp", method=method, prediction_mode=prediction_mode, n=n, d=d, seed=seed)
     config.update(
         {
             "prediction_timing_quality": "total_only_combined_call",
-            "iter_timing_quality": "derived_total_div_iterations",
+            "iter_timing_quality": iter_timing["iter_timing_quality"],
             "backend_predict_info": dict(getattr(model, "backend_predict_info", {}) or {}),
         }
     )
@@ -215,8 +219,17 @@ def _run_mojogp(dataset, *, method: str, prediction_mode: str, n: int, d: int, s
             iterations_run=int(train_result.iterations),
             max_iterations=30,
             early_stopped=False,
-            ms_per_iteration=(timing["training_time_s"] / max(int(train_result.iterations), 1)) * 1000.0,
-            iter_timing_quality="derived_total_div_iterations",
+            ms_per_iteration=float(iter_timing.get("iter_time_median_ms") or 0.0),
+            iter_time_min_ms=iter_timing.get("iter_time_min_ms"),
+            iter_time_q25_ms=iter_timing.get("iter_time_q25_ms"),
+            iter_time_mean_ms=iter_timing.get("iter_time_mean_ms"),
+            iter_time_median_ms=iter_timing.get("iter_time_median_ms"),
+            iter_time_q75_ms=iter_timing.get("iter_time_q75_ms"),
+            iter_time_max_ms=iter_timing.get("iter_time_max_ms"),
+            iter_time_p5_ms=iter_timing.get("iter_time_p5_ms"),
+            iter_time_p95_ms=iter_timing.get("iter_time_p95_ms"),
+            iter_times_ms=iter_timing.get("iter_times_ms"),
+            iter_timing_quality=iter_timing["iter_timing_quality"],
         ),
         memory=_memory_from_stats(memory_stats),
         hyperparameters=HyperparameterResult(
@@ -274,6 +287,7 @@ def _run_gpytorch(dataset, *, framework: str, method: str, prediction_mode: str,
             memory_stats["exact_prediction_peak_gpu_mb"] = fallback_peak
             memory_stats["exact_prediction_delta_gpu_mb"] = fallback_peak
     learned = train_result["learned_params"]
+    iter_timing = direct_iteration_timing_payload(train_result.get("iter_times_ms"))
     config = _config(
         framework=framework,
         method=method,
@@ -287,7 +301,7 @@ def _run_gpytorch(dataset, *, framework: str, method: str, prediction_mode: str,
     config.update(
         {
             "prediction_timing_quality": "observed_mean_variance_split",
-            "iter_timing_quality": "direct_per_iteration" if train_result.get("iter_times_ms") else "derived_total_div_iterations",
+            "iter_timing_quality": iter_timing["iter_timing_quality"],
             "phase_memory_quality": phase_memory_quality,
             "cg_telemetry": {"training": train_result.get("cg_telemetry", {}), "prediction": pred_result.get("cg_telemetry", {})},
         }
@@ -303,11 +317,17 @@ def _run_gpytorch(dataset, *, framework: str, method: str, prediction_mode: str,
             iterations_run=int(train_result["iterations_run"]),
             max_iterations=int(train_result["max_iterations"]),
             early_stopped=bool(train_result["early_stopped"]),
-            ms_per_iteration=float(train_result.get("iter_time_median_ms") or (float(train_result["training_time_s"]) / max(int(train_result["iterations_run"]), 1)) * 1000.0),
-            iter_time_p5_ms=train_result.get("iter_time_p5_ms"),
-            iter_time_p95_ms=train_result.get("iter_time_p95_ms"),
-            iter_times_ms=train_result.get("iter_times_ms"),
-            iter_timing_quality="direct_per_iteration" if train_result.get("iter_times_ms") else "derived_total_div_iterations",
+            ms_per_iteration=float(iter_timing["iter_time_median_ms"]),
+            iter_time_min_ms=iter_timing["iter_time_min_ms"],
+            iter_time_q25_ms=iter_timing["iter_time_q25_ms"],
+            iter_time_mean_ms=iter_timing["iter_time_mean_ms"],
+            iter_time_median_ms=iter_timing["iter_time_median_ms"],
+            iter_time_q75_ms=iter_timing["iter_time_q75_ms"],
+            iter_time_max_ms=iter_timing["iter_time_max_ms"],
+            iter_time_p5_ms=iter_timing["iter_time_p5_ms"],
+            iter_time_p95_ms=iter_timing["iter_time_p95_ms"],
+            iter_times_ms=iter_timing["iter_times_ms"],
+            iter_timing_quality=iter_timing["iter_timing_quality"],
         ),
         memory=_memory_from_stats(memory_stats),
         hyperparameters=HyperparameterResult(

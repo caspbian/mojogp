@@ -7,10 +7,11 @@ IMPORTANT: Memory tracking must NOT impact benchmark performance.
 Accurate timing is more important than accurate memory measurement.
 """
 
+import os
 import subprocess
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 import numpy as np
 
 # Try to import torch for CUDA memory tracking
@@ -363,3 +364,235 @@ def reset_torch_memory_stats(device_index: int = 0):
         except RuntimeError:
             # No valid CUDA device
             pass
+
+
+class NvidiaSMIProcessMemoryReader:
+    """Read process-attributed and whole-device GPU telemetry via nvidia-smi.
+
+    Process-attributed memory is queried from ``--query-compute-apps`` and is
+    suitable for benchmark attribution when each case runs in a child process.
+    Whole-device telemetry is recorded separately as context only.
+    """
+
+    def __init__(self, *, pid: int | None = None, device_index: int = 0):
+        self.pid = os.getpid() if pid is None else int(pid)
+        self.device_index = int(device_index)
+
+    def process_memory_mb(self) -> float:
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=pid,used_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return 0.0
+        if result.returncode != 0:
+            return 0.0
+
+        total = 0.0
+        for line in result.stdout.strip().splitlines():
+            parts = [part.strip() for part in line.split(",")]
+            if len(parts) != 2:
+                continue
+            try:
+                pid = int(parts[0])
+                used_mb = float(parts[1])
+            except ValueError:
+                continue
+            if pid == self.pid:
+                total += used_mb
+        return total
+
+    def device_context(self) -> dict[str, float | str | None]:
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=index,name,memory.used,memory.free,memory.total,utilization.gpu,utilization.memory",
+                    "--format=csv,noheader,nounits",
+                    f"--id={self.device_index}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return {}
+        if result.returncode != 0:
+            return {}
+        line = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) != 7:
+            return {}
+        index, name, used, free, total, gpu_util, mem_util = parts
+        try:
+            return {
+                "device_index": float(index),
+                "device_name": name,
+                "device_memory_used_mb": float(used),
+                "device_memory_free_mb": float(free),
+                "device_memory_total_mb": float(total),
+                "device_gpu_util_percent": float(gpu_util),
+                "device_memory_util_percent": float(mem_util),
+            }
+        except ValueError:
+            return {"device_name": name}
+
+
+class GPUMemoryTimeline:
+    """Named GPU memory timeline for benchmark phases.
+
+    The default mode records low-overhead snapshots only. Phase polling is
+    optional because polling uses repeated ``nvidia-smi`` subprocess calls and
+    therefore has measurable overhead on short workloads.
+    """
+
+    def __init__(
+        self,
+        *,
+        pid: int | None = None,
+        device_index: int = 0,
+        include_device_context: bool = True,
+        poll_interval_s: float = 0.0,
+    ):
+        self.reader = NvidiaSMIProcessMemoryReader(pid=pid, device_index=device_index)
+        self.include_device_context = bool(include_device_context)
+        self.poll_interval_s = float(poll_interval_s)
+        self.started_at = time.perf_counter()
+        self.snapshots: list[dict[str, Any]] = []
+        self.phases: list[dict[str, Any]] = []
+
+    def snapshot(self, label: str) -> dict[str, Any]:
+        process_mb = self.reader.process_memory_mb()
+        snapshot: dict[str, Any] = {
+            "label": label,
+            "time_s": time.perf_counter() - self.started_at,
+            "process_gpu_mb": process_mb,
+            # Backward-compatible generic name for callers that only track one metric.
+            "gpu_mb": process_mb,
+        }
+        if self.include_device_context:
+            snapshot["device"] = self.reader.device_context()
+        self.snapshots.append(snapshot)
+        return snapshot
+
+    def phase(self, name: str) -> "GPUMemoryTimelinePhase":
+        return GPUMemoryTimelinePhase(self, name)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "memory_reader": "nvidia-smi-process",
+            "poll_interval_s": self.poll_interval_s,
+            "snapshots": self.snapshots,
+            "phases": self.phases,
+            "derived": self.derived(),
+        }
+
+    def derived(self) -> dict[str, Any]:
+        by_label = {
+            item["label"]: float(item.get("process_gpu_mb", 0.0))
+            for item in self.snapshots
+        }
+        by_phase = {item["name"]: item for item in self.phases}
+        baseline_label = (
+            "after_warmup_cleanup"
+            if "after_warmup_cleanup" in by_label
+            else (
+                "after_imports"
+                if "after_imports" in by_label
+                else "after_mojogp_import"
+            )
+        )
+        steady_baseline = float(by_label.get(baseline_label, 0.0))
+        fit_phase = by_phase.get("fit", {})
+        cache_phase = by_phase.get("prediction_cache", {})
+        predict_phase = by_phase.get("predict", {})
+        return {
+            "steady_baseline_label": baseline_label,
+            "steady_baseline_mb": steady_baseline,
+            "before_fit_mb": by_label.get("before_fit"),
+            "model_construct_delta_mb": _optional_delta(
+                by_label.get("after_data_and_model_construct"), steady_baseline
+            ),
+            "fit_peak_delta_from_before_mb": fit_phase.get("peak_delta_mb"),
+            "fit_end_delta_from_before_mb": fit_phase.get("end_delta_mb"),
+            "fit_peak_delta_from_steady_baseline_mb": _optional_delta(
+                fit_phase.get("peak_mb"), steady_baseline
+            ),
+            "after_fit_delta_from_steady_baseline_mb": _optional_delta(
+                by_label.get("after_fit"), steady_baseline
+            ),
+            "prediction_cache_peak_delta_from_before_mb": cache_phase.get(
+                "peak_delta_mb"
+            ),
+            "prediction_cache_end_delta_from_before_mb": cache_phase.get(
+                "end_delta_mb"
+            ),
+            "predict_peak_delta_from_before_mb": predict_phase.get("peak_delta_mb"),
+            "predict_end_delta_from_before_mb": predict_phase.get("end_delta_mb"),
+            "after_cleanup_delta_from_steady_baseline_mb": _optional_delta(
+                by_label.get("after_cleanup"), steady_baseline
+            ),
+        }
+
+
+class GPUMemoryTimelinePhase:
+    def __init__(self, timeline: GPUMemoryTimeline, name: str):
+        self.timeline = timeline
+        self.name = name
+        self.samples: list[float] = []
+        self.start_mb = 0.0
+        self.end_mb = 0.0
+        self.started_at = 0.0
+        self._running = False
+        self._thread: threading.Thread | None = None
+
+    def __enter__(self) -> "GPUMemoryTimelinePhase":
+        self.start_mb = self.timeline.reader.process_memory_mb()
+        self.started_at = time.perf_counter()
+        self.samples = [self.start_mb]
+        self._running = self.timeline.poll_interval_s > 0.0
+        if self._running:
+            self._thread = threading.Thread(target=self._poll_loop, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=max(self.timeline.poll_interval_s * 4.0, 0.5))
+        self.end_mb = self.timeline.reader.process_memory_mb()
+        self.samples.append(self.end_mb)
+        peak_mb = max(self.samples) if self.samples else max(self.start_mb, self.end_mb)
+        self.timeline.phases.append(
+            {
+                "name": self.name,
+                "time_s": time.perf_counter() - self.started_at,
+                "start_mb": self.start_mb,
+                "peak_mb": peak_mb,
+                "end_mb": self.end_mb,
+                "peak_delta_mb": max(peak_mb - self.start_mb, 0.0),
+                "end_delta_mb": self.end_mb - self.start_mb,
+                "samples": len(self.samples),
+                "poll_interval_s": self.timeline.poll_interval_s,
+            }
+        )
+
+    def _poll_loop(self) -> None:
+        while self._running:
+            self.samples.append(self.timeline.reader.process_memory_mb())
+            time.sleep(self.timeline.poll_interval_s)
+
+
+def _optional_delta(value: Any, baseline: float) -> float | None:
+    if value is None:
+        return None
+    return float(value) - baseline

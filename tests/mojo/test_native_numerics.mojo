@@ -8,7 +8,7 @@ from mojogp.kernels.native_numerics import (
 from memory import UnsafePointer
 from math import abs
 
-fn test_cholesky() raises:
+def test_cholesky() raises:
     var n = 3
     var A = UnsafePointer[Float32].alloc(n * n)
     # SPD matrix
@@ -36,7 +36,7 @@ fn test_cholesky() raises:
     A.free()
     L.free()
 
-fn test_lu() raises:
+def test_lu() raises:
     var n = 3
     var A = UnsafePointer[Float32].alloc(n * n)
     # [1, 2, 3]
@@ -58,7 +58,7 @@ fn test_lu() raises:
     LU.free()
     P.free()
 
-fn test_inv() raises:
+def test_inv() raises:
     var n = 2
     var A = UnsafePointer[Float32].alloc(n * n)
     # [4, 7]
@@ -79,7 +79,7 @@ fn test_inv() raises:
     A.free()
     invA.free()
 
-fn test_eigh() raises:
+def test_eigh() raises:
     var m = 3
     var diag = UnsafePointer[Float32].alloc(m)
     var offdiag = UnsafePointer[Float32].alloc(m - 1)
@@ -107,7 +107,7 @@ fn test_eigh() raises:
     evals.free()
     evecs.free()
 
-fn main() raises:
+def main() raises:
     test_cholesky()
     test_lu()
     test_inv()

@@ -17,24 +17,20 @@ Key features:
 Reference: Bonilla et al. (2007) "Multi-task Gaussian Process Prediction"
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from python import Python, PythonObject
-from random import random_float64
-from math import exp as math_exp, log, sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.python import Python, PythonObject
+from std.random import random_float64
+from std.math import exp as math_exp, log, sqrt
 
 from .constants import float_dtype
 from .utils import softplus, softplus_derivative
 
 
-fn _py_to_f32(py_obj: PythonObject) raises -> Float32:
-    """Convert a Python object to Float32 via string parsing.
-    
-    This is a local copy to avoid circular imports with binding helpers.
-    """
-    var str_val = String(py_obj)
-    return Float32(atof(str_val))
+def _py_to_f32(py_obj: PythonObject) raises -> Float32:
+    """Convert a Python object to Float32."""
+    return Float32(Float64(py=py_obj))
 
 
 # =============================================================================
@@ -51,7 +47,7 @@ struct BGradientResult:
     var grad_W: HostBuffer[float_dtype]
     var grad_raw_v: HostBuffer[float_dtype]
     
-    fn __init__(out self, grad_W: HostBuffer[float_dtype], grad_raw_v: HostBuffer[float_dtype]):
+    def __init__(out self, grad_W: HostBuffer[float_dtype], grad_raw_v: HostBuffer[float_dtype]):
         self.grad_W = grad_W
         self.grad_raw_v = grad_raw_v
 
@@ -60,7 +56,7 @@ struct BGradientResult:
 # GPU Kernels for Target Rotation
 # =============================================================================
 
-fn kernel_rotate_targets(
+def kernel_rotate_targets(
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],        # Input: n x T (row-major)
     q_ptr: UnsafePointer[Float32, MutAnyOrigin],        # Q matrix: T x T (row-major)
     y_rotated_ptr: UnsafePointer[Float32, MutAnyOrigin], # Output: n x T (row-major)
@@ -80,7 +76,7 @@ fn kernel_rotate_targets(
     var i = block_idx.x * block_dim.x + thread_idx.x  # Row index (data point)
     var j = block_idx.y * block_dim.y + thread_idx.y  # Column index (task)
     
-    if i >= UInt(n) or j >= UInt(T):
+    if i >= Int(n) or j >= Int(T):
         return
     
     var sum = Float32(0.0)
@@ -91,7 +87,7 @@ fn kernel_rotate_targets(
     y_rotated_ptr[Int(i) * T + Int(j)] = sum
 
 
-fn kernel_unrotate_solution(
+def kernel_unrotate_solution(
     x_rotated_ptr: UnsafePointer[Float32, MutAnyOrigin], # Input: n x T (row-major)
     q_ptr: UnsafePointer[Float32, MutAnyOrigin],         # Q matrix: T x T (row-major)
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],         # Output: n x T (row-major)
@@ -111,7 +107,7 @@ fn kernel_unrotate_solution(
     var i = block_idx.x * block_dim.x + thread_idx.x  # Row index (data point)
     var j = block_idx.y * block_dim.y + thread_idx.y  # Column index (task)
     
-    if i >= UInt(n) or j >= UInt(T):
+    if i >= Int(n) or j >= Int(T):
         return
     
     var sum = Float32(0.0)
@@ -165,7 +161,7 @@ struct TaskCovariance:
     var Lambda_device: DeviceBuffer[float_dtype]
     var ctx: DeviceContext
     
-    fn __init__(out self, ctx: DeviceContext, T: Int, R: Int, seed: Int = 42) raises:
+    def __init__(out self, ctx: DeviceContext, T: Int, R: Int, seed: Int = 42) raises:
         """Initialize TaskCovariance with small random W and raw_v = 0.
         
         W is initialized with small random values (0.1 to 0.5) so that the
@@ -210,7 +206,7 @@ struct TaskCovariance:
         # Compute initial eigendecomposition
         self.update_eigendecomposition()
     
-    fn update_eigendecomposition(mut self) raises:
+    def update_eigendecomposition(mut self) raises:
         """Recompute B = WW^T + diag(softplus(raw_v)), then eigendecompose.
         
         This method should be called after W or raw_v are updated by the optimizer.
@@ -271,7 +267,7 @@ struct TaskCovariance:
         
         self.eigendecomp_valid = True
     
-    fn update_B(mut self) raises:
+    def update_B(mut self) raises:
         """Recompute B = WW^T + diag(softplus(raw_v)) without eigendecomposition.
         
         This method updates only the B matrix, useful when you need B but will
@@ -306,7 +302,7 @@ struct TaskCovariance:
             for j in range(T):
                 self.B.unsafe_ptr()[i * T + j] = _py_to_f32(B_np[i, j])
     
-    fn get_eigenvalue(self, t: Int) -> Float32:
+    def get_eigenvalue(self, t: Int) -> Float32:
         """Return eigenvalue λ_t.
         
         Args:
@@ -317,7 +313,7 @@ struct TaskCovariance:
         """
         return self.Lambda.unsafe_ptr()[t]
     
-    fn get_eigenvector_matrix_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_eigenvector_matrix_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to Q matrix (T x T, row-major).
         
         Returns:
@@ -325,7 +321,7 @@ struct TaskCovariance:
         """
         return self.Q.unsafe_ptr()
     
-    fn get_W_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_W_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to W matrix (T x R, row-major).
         
         Returns:
@@ -333,7 +329,7 @@ struct TaskCovariance:
         """
         return self.W.unsafe_ptr()
     
-    fn get_raw_v_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_raw_v_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to raw_v vector (T).
         
         Returns:
@@ -341,7 +337,7 @@ struct TaskCovariance:
         """
         return self.raw_v.unsafe_ptr()
     
-    fn rotate_targets(
+    def rotate_targets(
         self,
         y: DeviceBuffer[float_dtype],
         y_rotated: DeviceBuffer[float_dtype],
@@ -376,7 +372,7 @@ struct TaskCovariance:
             block_dim=(threads_x, threads_y),
         )
     
-    fn unrotate_solution(
+    def unrotate_solution(
         self,
         x_rotated: DeviceBuffer[float_dtype],
         x: DeviceBuffer[float_dtype],
@@ -410,7 +406,7 @@ struct TaskCovariance:
             block_dim=(threads_x, threads_y),
         )
     
-    fn compute_B_gradient(
+    def compute_B_gradient(
         self,
         eigenvalue_grads: HostBuffer[float_dtype],  # T-vector: dNLL/d(lambda_t)
         y_host: HostBuffer[float_dtype],            # n x T original targets (row-major)
@@ -574,7 +570,7 @@ struct TaskCovariance:
         
         return BGradientResult(grad_W, grad_raw_v)
     
-    fn set_W(mut self, W_new: HostBuffer[float_dtype]) raises:
+    def set_W(mut self, W_new: HostBuffer[float_dtype]) raises:
         """Set W matrix and invalidate eigendecomposition cache.
         
         Args:
@@ -584,7 +580,7 @@ struct TaskCovariance:
             self.W.unsafe_ptr()[i] = W_new.unsafe_ptr()[i]
         self.eigendecomp_valid = False
     
-    fn set_raw_v(mut self, raw_v_new: HostBuffer[float_dtype]) raises:
+    def set_raw_v(mut self, raw_v_new: HostBuffer[float_dtype]) raises:
         """Set raw_v vector and invalidate eigendecomposition cache.
         
         Args:
@@ -594,7 +590,7 @@ struct TaskCovariance:
             self.raw_v.unsafe_ptr()[i] = raw_v_new.unsafe_ptr()[i]
         self.eigendecomp_valid = False
     
-    fn update_W_element(mut self, i: Int, j: Int, value: Float32):
+    def update_W_element(mut self, i: Int, j: Int, value: Float32):
         """Update a single element of W and invalidate cache.
         
         Args:
@@ -605,7 +601,7 @@ struct TaskCovariance:
         self.W.unsafe_ptr()[i * self.R + j] = value
         self.eigendecomp_valid = False
     
-    fn update_raw_v_element(mut self, i: Int, value: Float32):
+    def update_raw_v_element(mut self, i: Int, value: Float32):
         """Update a single element of raw_v and invalidate cache.
         
         Args:
@@ -615,7 +611,7 @@ struct TaskCovariance:
         self.raw_v.unsafe_ptr()[i] = value
         self.eigendecomp_valid = False
     
-    fn get_v(self, i: Int) -> Float32:
+    def get_v(self, i: Int) -> Float32:
         """Get the i-th diagonal variance (after softplus transform).
         
         Args:
@@ -626,7 +622,7 @@ struct TaskCovariance:
         """
         return softplus(self.raw_v.unsafe_ptr()[i])
     
-    fn get_B_element(self, i: Int, j: Int) -> Float32:
+    def get_B_element(self, i: Int, j: Int) -> Float32:
         """Get element B[i, j].
         
         Args:
@@ -638,7 +634,7 @@ struct TaskCovariance:
         """
         return self.B.unsafe_ptr()[i * self.T + j]
     
-    fn num_params(self) -> Int:
+    def num_params(self) -> Int:
         """Return total number of learnable parameters (W and raw_v).
         
         Returns:
@@ -673,7 +669,7 @@ struct PerTaskNoiseResult:
     var T: Int
     var n: Int
     
-    fn __init__(
+    def __init__(
         out self,
         Q_tilde: HostBuffer[float_dtype],
         Lambda_tilde: HostBuffer[float_dtype],
@@ -707,13 +703,13 @@ struct PerTaskNoiseGradientResult:
     var grad_raw_noise_per_task: HostBuffer[float_dtype]
     var dNLL_dB_tilde: PythonObject
     
-    fn __init__(out self, grad_raw_noise_per_task: HostBuffer[float_dtype],
+    def __init__(out self, grad_raw_noise_per_task: HostBuffer[float_dtype],
                 dNLL_dB_tilde: PythonObject):
         self.grad_raw_noise_per_task = grad_raw_noise_per_task
         self.dNLL_dB_tilde = dNLL_dB_tilde
 
 
-fn symmetrize_for_per_task_noise(
+def symmetrize_for_per_task_noise(
     task_cov: TaskCovariance,
     raw_noise_per_task: HostBuffer[float_dtype],  # T-vector of raw noise (before softplus)
     y_host: HostBuffer[float_dtype],               # n x T targets (row-major)
@@ -855,7 +851,7 @@ fn symmetrize_for_per_task_noise(
     )
 
 
-fn compute_per_task_noise_gradients(
+def compute_per_task_noise_gradients(
     task_cov: TaskCovariance,
     per_task_result: PerTaskNoiseResult,
     raw_noise_per_task: HostBuffer[float_dtype],

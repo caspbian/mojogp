@@ -17,10 +17,17 @@ from tests.shared.benchmarking.environment import (
     requires_cuda,
     assert_gpu_available,
     assert_gpu_was_used,
+    skip_gpytorch_comparator_if_xsmall_over_vram,
 )
 from tests.shared.benchmarking.result_types import BenchmarkResult
 from tests.shared.benchmarking.metrics import compute_all_accuracy_metrics
-from tests.shared.benchmarking.mojogp_runners import train_mojogp_multi_output, predict_mojogp_multi_output
+from tests.shared.benchmarking.mojogp_runners import (
+    predict_mojogp_multi_output,
+    release_mojogp_result,
+    train_mojogp_multi_output,
+)
+from tests.shared.subprocess_harness import is_isolated_subprocess_child
+from tests.system.gpytorch_reference_subprocess import run_gpytorch_reference_case
 
 import torch
 import gpytorch
@@ -36,26 +43,21 @@ from gpytorch.means import ConstantMean, MultitaskMean
 
 # Format: (kernel, n_train, n_test, d, num_tasks, task_correlation)
 MINIMAL_CONFIGS = [
-    ("rbf", 200, 50, 5, 2, "medium"),
-    ("matern52", 200, 50, 5, 3, "medium"),
+    ("rbf", 2000, 100, 5, 2, "medium"),
 ]
 
 MODERATE_CONFIGS = MINIMAL_CONFIGS + [
-    ("rbf", 300, 50, 5, 2, "high"),
-    ("rbf", 300, 50, 5, 2, "low"),
-    ("rbf", 300, 50, 5, 4, "medium"),
-    ("matern52", 300, 50, 5, 3, "high"),
-    ("matern32", 300, 50, 5, 3, "medium"),
+    ("matern52", 2000, 100, 5, 3, "medium"),
+    ("rbf", 2000, 100, 5, 2, "high"),
+    ("rbf", 2000, 100, 5, 2, "low"),
+    ("matern32", 2000, 100, 5, 3, "medium"),
 ]
 
 FULL_CONFIGS = MODERATE_CONFIGS + [
-    ("rbf", 300, 50, 5, 5, "medium"),
-    ("rbf", 300, 50, 5, 8, "medium"),
-    ("rbf", 300, 50, 5, 3, "independent"),
-    ("rbf", 500, 100, 5, 3, "medium"),
-    ("rbf", 300, 50, 10, 3, "medium"),
-    ("matern12", 300, 50, 5, 3, "medium"),
-    ("matern52", 500, 100, 5, 3, "medium"),
+    ("rbf", 2000, 100, 5, 3, "independent"),
+    ("rbf", 2000, 100, 10, 3, "medium"),
+    ("matern12", 2000, 100, 5, 3, "medium"),
+    ("matern52", 5000, 200, 5, 3, "medium"),
 ]
 
 # Larger predictive-parity rows that are feasible locally, but should still be
@@ -67,8 +69,8 @@ PUBLISHABLE_CONFIGS = [
 # Multi-output + ARD configurations
 # Format: (kernel, n_train, n_test, d, num_tasks, relevant_dims)
 ARD_CONFIGS = [
-    ("rbf", 200, 50, 5, 2, 2),
-    ("matern52", 200, 50, 5, 3, 2),
+    ("rbf", 2000, 100, 5, 2, 2),
+    ("matern52", 2000, 100, 5, 3, 2),
 ]
 
 
@@ -416,12 +418,53 @@ class TestMultiOutputPredictionAccuracy:
         seed: int = 42,
     ) -> MultiOutputComparisonResult:
         """Run side-by-side multi-output comparison."""
+        if not is_isolated_subprocess_child():
+            payload = run_gpytorch_reference_case(
+                payload={
+                    "case": "multi_output_comparison",
+                    "kernel": kernel,
+                    "n_train": n_train,
+                    "n_test": n_test,
+                    "d": d,
+                    "num_tasks": num_tasks,
+                    "task_correlation": task_correlation,
+                    "n_iterations": n_iterations,
+                    "lr": lr,
+                    "seed": seed,
+                },
+                timeout=900,
+            )
+            for key in (
+                "mojo_mean",
+                "mojo_var",
+                "gpy_mean",
+                "gpy_var",
+                "Y_test",
+                "mojo_B",
+                "gpy_B",
+            ):
+                payload[key] = np.asarray(payload[key], dtype=np.float32)
+            return MultiOutputComparisonResult(**payload)
+
         print(
             f"\n  Generating multi-output data (T={num_tasks}, corr={task_correlation})..."
         )
         X_train, X_test, Y_train, Y_test, true_B = self._generate_multi_output_data(
             n_train, n_test, d, num_tasks, kernel, task_correlation, seed
         )
+
+        print(f"  Training GPyTorch multi-output ({kernel})...")
+        gpy_model, gpy_B, gpy_time = self._train_gpytorch_multi_output(
+            X_train, Y_train, kernel, num_tasks, n_iterations, lr, seed
+        )
+        gpy_mean, gpy_var = self._predict_gpytorch_multi_output(gpy_model, X_test)
+        del gpy_model
+        import gc
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
 
         print(f"  Training MojoGP multi-output ({kernel})...")
         mojo_result, mojo_B, mojo_time = self._train_mojogp_multi_output(
@@ -430,12 +473,7 @@ class TestMultiOutputPredictionAccuracy:
         mojo_mean, mojo_var = self._predict_mojogp_multi_output(
             X_train, Y_train, X_test, mojo_result, kernel
         )
-
-        print(f"  Training GPyTorch multi-output ({kernel})...")
-        gpy_model, gpy_B, gpy_time = self._train_gpytorch_multi_output(
-            X_train, Y_train, kernel, num_tasks, n_iterations, lr, seed
-        )
-        gpy_mean, gpy_var = self._predict_gpytorch_multi_output(gpy_model, X_test)
+        release_mojogp_result(mojo_result)
 
         return MultiOutputComparisonResult(
             kernel=kernel,
@@ -559,6 +597,7 @@ class TestMultiOutputPredictionAccuracy:
     ):
         """Full multi-output prediction accuracy test."""
         assert_gpu_available()
+        skip_gpytorch_comparator_if_xsmall_over_vram(n_train)
 
         print(
             f"\n=== Multi-Output: {kernel}, n={n_train}, T={num_tasks}, corr={task_corr} ==="

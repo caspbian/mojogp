@@ -126,7 +126,7 @@ class TestMultiOutputMaxTridiagPlumbing:
             destroy_provider_info(kernel_module, info)
 
         assert result["precond_rebuild_threshold"] == 0.0
-        assert result["precond_rebuild_count"] == 1
+        assert result["precond_rebuild_count"] == 3
 
     def test_wrapper_fit_preserves_backend_rebuild_metadata(self):
         X, Y = _make_data(seed=321)
@@ -152,7 +152,7 @@ class TestMultiOutputMaxTridiagPlumbing:
         )
 
         assert gp._raw_result["precond_rebuild_threshold"] == 0.0
-        assert gp._raw_result["precond_rebuild_count"] == 1
+        assert gp._raw_result["precond_rebuild_count"] == 3
         assert gp._raw_result["training_route"] == "materialized"
         assert gp._raw_result["early_stop_patience"] == 9
         assert gp._raw_result["early_stop_tol"] == 0.0

@@ -13,6 +13,10 @@ on:
           - group2
           - group3
           - all
+      release_confirmation:
+        description: "Type publish-testpypi-0.26.7.0 to publish packages"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,12 +27,23 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Require public TestPyPI branch
+      - name: Require public release branch
         run: |
           set -euo pipefail
           ref_name="${GITHUB_REF_NAME}"
-          if [ "$ref_name" != "dev" ]; then
-            echo "TestPyPI publishing must run from dev, not '${ref_name}'."
+          case "$ref_name" in
+            release/*) ;;
+            *)
+              echo "TestPyPI publishing must run from a release/* branch, not '${ref_name}'."
+              exit 1
+              ;;
+          esac
+          if [ "$ref_name" = "main" ] || [ "$ref_name" = "dev" ]; then
+            echo "Package publishing must use a release/* branch, not '${ref_name}'."
+            exit 1
+          fi
+          if [ "${{ inputs.release_confirmation }}" != "publish-testpypi-0.26.7.0" ]; then
+            echo "TestPyPI publishing requires explicit release confirmation."
             exit 1
           fi
 
@@ -68,7 +83,7 @@ jobs:
       - name: Upload distribution artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist/
           if-no-files-found: error
 
@@ -86,7 +101,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp to TestPyPI
@@ -110,7 +125,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm75 to TestPyPI
@@ -134,7 +149,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm80 to TestPyPI
@@ -158,7 +173,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm86 to TestPyPI
@@ -182,7 +197,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm89 to TestPyPI
@@ -206,7 +221,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm90 to TestPyPI
@@ -230,7 +245,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm100 to TestPyPI
@@ -254,7 +269,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm120 to TestPyPI

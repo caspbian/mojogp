@@ -18,22 +18,22 @@ Algorithm:
 Expected speedup: 2-10x fewer CG iterations
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.primitives.warp import sum as warp_sum
-from gpu.sync import barrier
-from gpu.memory import AddressSpace, external_memory
-from gpu.globals import WARP_SIZE
-from memory import UnsafePointer, stack_allocation
-from math import sqrt, log, atan2, cos, sin
-from time import perf_counter_ns
-from buffer import NDBuffer
-from linalg.matmul import matmul as max_matmul
-from collections import Optional
-from random import randn, seed as random_seed
-from buffer import DimList
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.primitives.warp import sum as warp_sum
+from std.gpu.sync import barrier
+from std.gpu.memory import AddressSpace, external_memory
+from std.gpu.globals import WARP_SIZE
+from std.memory import UnsafePointer, stack_allocation
+from std.math import sqrt, log, atan2, cos, sin
+from std.time import perf_counter_ns
+from .layout_tensor_compat import make_f32_2d_tensor
+from linalg.matmul.vendor.blas import matmul as blas_matmul
+from std.collections import Optional
+from std.random import randn, seed as random_seed
+from std.buffer import DimList
 
-from gpu.profiler import ProfileBlock
+from .profiler_compat import ProfileBlock
 
 from .matvec_provider import MatvecProvider
 from .gradient_provider import ForwardProvider, GradientProvider
@@ -41,14 +41,14 @@ from .preconditioner_trait import Preconditioner
 from .cg_solver import kernel_dot_batched, kernel_copy
 from .native_numerics import matrix_inv_native, compute_slogdet_native
 from .constants import PROFILING
-from memory.unsafe_pointer import alloc
+from std.memory.unsafe_pointer import alloc
 
 
 # =============================================================================
 # GPU Random Number Generation (replaces CPU randn + H2D copy)
 # =============================================================================
 
-fn kernel_gpu_gaussian(
+def kernel_gpu_gaussian(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     seed: UInt64,
@@ -127,7 +127,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
     var noise_mode: Int  # 0=scalar noise, 1=fixed vector noise
     var noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin]
     
-    fn __init__(out self, var L: DeviceBuffer[float_dtype], noise: Float32, rank: Int, n: Int,
+    def __init__(out self, var L: DeviceBuffer[float_dtype], noise: Float32, rank: Int, n: Int,
                 var LTL_plus_noise_inv: HostBuffer[float_dtype],
                 var LTL_plus_noise_inv_device: DeviceBuffer[float_dtype],
                  max_num_cols: Int,
@@ -136,7 +136,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
                  var z_work: DeviceBuffer[float_dtype],
                  cached_log_det: Float32 = 0.0,
                  noise_mode: Int = 0,
-                 noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin]()):
+                 noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()):
         self.L = L^
         self.noise = noise
         self.rank = rank
@@ -151,7 +151,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
         self.noise_mode = noise_mode
         self.noise_vec_ptr = noise_vec_ptr
     
-    fn apply_precond(
+    def apply_precond(
         self,
         ctx: DeviceContext,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -166,7 +166,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
         """
         apply_pivoted_cholesky_precond_gpu(ctx, self, v_ptr, out_ptr, n, num_cols, sync)
     
-    fn sample_probes(
+    def sample_probes(
         self,
         ctx: DeviceContext,
         out_device: DeviceBuffer[float_dtype],
@@ -188,7 +188,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
         )
         ctx.synchronize()
     
-    fn log_det(self, ctx: DeviceContext) raises -> Float32:
+    def log_det(self, ctx: DeviceContext) raises -> Float32:
         """Return cached log|P| = log|L L^T + noise I|.
         
         The value is computed once at construction time and cached.
@@ -201,7 +201,7 @@ struct PivotedCholeskyPrecond(Preconditioner, Copyable, Movable):
 # GPU Kernels for Pivoted Cholesky
 # =============================================================================
 
-fn kernel_compute_diagonal_residual(
+def kernel_compute_diagonal_residual(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -213,15 +213,15 @@ fn kernel_compute_diagonal_residual(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     # L is column-major: L[i, j] = L_ptr[j * n + i]
-    var L_val = L_ptr[UInt(current_rank - 1) * UInt(n) + idx]
+    var L_val = L_ptr[Int(current_rank - 1) * Int(n) + idx]
     diag_ptr[idx] -= L_val * L_val
 
 
-fn kernel_compute_L_column(
+def kernel_compute_L_column(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     Kv_ptr: UnsafePointer[Float32, MutAnyOrigin],
     pivot_idx: Int,
@@ -235,15 +235,15 @@ fn kernel_compute_L_column(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     # L[:, col_idx] = Kv / sqrt(diag[pivot])
     # L is column-major: L[i, j] = L_ptr[j * n + i]
-    L_ptr[UInt(col_idx) * UInt(n) + idx] = Kv_ptr[idx] / pivot_val_sqrt
+    L_ptr[Int(col_idx) * Int(n) + idx] = Kv_ptr[idx] / pivot_val_sqrt
 
 
-fn kernel_orthogonalize_L_column(
+def kernel_orthogonalize_L_column(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     col_idx: Int,
@@ -256,16 +256,16 @@ fn kernel_orthogonalize_L_column(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     # L is column-major
-    var curr_offset = UInt(col_idx) * UInt(n) + idx
-    var prev_offset = UInt(prev_col_idx) * UInt(n) + idx
+    var curr_offset = Int(col_idx) * Int(n) + idx
+    var prev_offset = Int(prev_col_idx) * Int(n) + idx
     L_ptr[curr_offset] -= coeff * L_ptr[prev_offset]
 
 
-fn kernel_apply_L_transpose(
+def kernel_apply_L_transpose(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -278,19 +278,19 @@ fn kernel_apply_L_transpose(
     """
     var col = block_idx.x * block_dim.x + thread_idx.x
     
-    if col >= UInt(rank):
+    if col >= Int(rank):
         return
     
     # L^T @ v: out[col] = sum_i L[i, col] * v[i]
     var sum_val = Float32(0.0)
     for i in range(n):
         # L is column-major: L[i, col] = L_ptr[col * n + i]
-        sum_val += L_ptr[UInt(col) * UInt(n) + UInt(i)] * v_ptr[i]
+        sum_val += L_ptr[Int(col) * Int(n) + Int(i)] * v_ptr[i]
     
     out_ptr[col] = sum_val
 
 
-fn kernel_apply_L(
+def kernel_apply_L(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -303,19 +303,19 @@ fn kernel_apply_L(
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
     
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
     # L @ v: out[row] = sum_j L[row, j] * v[j]
     var sum_val = Float32(0.0)
     for j in range(rank):
         # L is column-major: L[row, j] = L_ptr[j * n + row]
-        sum_val += L_ptr[UInt(j) * UInt(n) + row] * v_ptr[j]
+        sum_val += L_ptr[Int(j) * Int(n) + row] * v_ptr[j]
     
     out_ptr[row] = sum_val
 
 
-fn kernel_scale_and_subtract(
+def kernel_scale_and_subtract(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     sub_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -325,13 +325,13 @@ fn kernel_scale_and_subtract(
     """Compute out = scale * v - sub."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     out_ptr[idx] = scale * v_ptr[idx] - sub_ptr[idx]
 
 
-fn kernel_small_matmul(
+def kernel_small_matmul(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [rank × num_cols] column-major
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],    # [rank × rank] row-major
     w_ptr: UnsafePointer[Float32, MutAnyOrigin],    # [rank × num_cols] column-major
@@ -352,20 +352,20 @@ fn kernel_small_matmul(
     var i = block_idx.x * block_dim.x + thread_idx.x  # row (0..rank)
     var col = block_idx.y * block_dim.y + thread_idx.y  # column (0..num_cols)
     
-    if i >= UInt(rank) or col >= UInt(num_cols):
+    if i >= Int(rank) or col >= Int(num_cols):
         return
     
     var sum_val = Float32(0.0)
     for j in range(rank):
         # A row-major: A[i, j] = A_ptr[i * rank + j]
         # w column-major: w[j, col] = w_ptr[col * rank + j]
-        sum_val += A_ptr[UInt(i) * UInt(rank) + UInt(j)] * w_ptr[UInt(col) * UInt(rank) + UInt(j)]
+        sum_val += A_ptr[Int(i) * Int(rank) + Int(j)] * w_ptr[Int(col) * Int(rank) + Int(j)]
     
     # out column-major: out[i, col] = out_ptr[col * rank + i]
-    out_ptr[UInt(col) * UInt(rank) + UInt(i)] = sum_val
+    out_ptr[Int(col) * Int(rank) + Int(i)] = sum_val
 
 
-fn kernel_woodbury_final(
+def kernel_woodbury_final(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n × num_cols] column-major
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],    # [n × num_cols] column-major
     z_ptr: UnsafePointer[Float32, MutAnyOrigin],    # [n × num_cols] column-major
@@ -388,14 +388,14 @@ fn kernel_woodbury_final(
     var i = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
     
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(i)
+    var idx = Int(col) * Int(n) + Int(i)
     out_ptr[idx] = noise_inv * (v_ptr[idx] - z_ptr[idx])
 
 
-fn kernel_woodbury_final_vector(
+def kernel_woodbury_final_vector(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     z_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -406,14 +406,14 @@ fn kernel_woodbury_final_vector(
     """Compute out = D^-1 @ (v - z) for vector diagonal D."""
     var i = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
-    var idx = UInt(col) * UInt(n) + UInt(i)
+    var idx = Int(col) * Int(n) + Int(i)
     var noise = noise_ptr[i]
     out_ptr[idx] = (v_ptr[idx] - z_ptr[idx]) / noise
 
 
-fn kernel_row_scale_by_inv_noise(
+def kernel_row_scale_by_inv_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -423,41 +423,57 @@ fn kernel_row_scale_by_inv_noise(
     """Compute out[row, col] = in[row, col] / noise[row]."""
     var i = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
-    var idx = UInt(col) * UInt(n) + UInt(i)
+    var idx = Int(col) * Int(n) + Int(i)
     out_ptr[idx] = in_ptr[idx] / noise_ptr[i]
+
+
+def kernel_scale_by_scalar(
+    out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    in_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    scale: Float32,
+    n: Int,
+    num_cols: Int,
+) -> None:
+    """Compute out[row, col] = scale * in[row, col]."""
+    var i = block_idx.x * block_dim.x + thread_idx.x
+    var col = block_idx.y * block_dim.y + thread_idx.y
+    if i >= Int(n) or col >= Int(num_cols):
+        return
+    var idx = Int(col) * Int(n) + Int(i)
+    out_ptr[idx] = scale * in_ptr[idx]
 
 
 # =============================================================================
 # GPU Kernels for Preconditioner Construction
 # =============================================================================
 
-fn kernel_init_diagonal(
+def kernel_init_diagonal(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     value: Float32,
 ) -> None:
     """Initialize diagonal to a constant value."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     diag_ptr[idx] = value
 
 
-fn kernel_create_unit_vector(
+def kernel_create_unit_vector(
     e_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     pivot_idx: Int,
 ) -> None:
     """Create unit vector with 1.0 at pivot_idx, 0.0 elsewhere."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     e_ptr[idx] = Float32(1.0) if Int(idx) == pivot_idx else Float32(0.0)
 
 
-fn kernel_subtract_at_index(
+def kernel_subtract_at_index(
     ptr: UnsafePointer[Float32, MutAnyOrigin],
     idx: Int,
     value: Float32,
@@ -467,7 +483,7 @@ fn kernel_subtract_at_index(
         ptr[idx] -= value
 
 
-fn kernel_subtract_vector_at_index(
+def kernel_subtract_vector_at_index(
     ptr: UnsafePointer[Float32, MutAnyOrigin],
     idx: Int,
     values: UnsafePointer[Float32, MutAnyOrigin],
@@ -477,7 +493,7 @@ fn kernel_subtract_vector_at_index(
         ptr[idx] -= values[idx]
 
 
-fn kernel_set_value_at_index(
+def kernel_set_value_at_index(
     ptr: UnsafePointer[Float32, MutAnyOrigin],
     idx: Int,
     value: Float32,
@@ -487,7 +503,7 @@ fn kernel_set_value_at_index(
         ptr[idx] = value
 
 
-fn kernel_extract_single_value(
+def kernel_extract_single_value(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     idx: Int,
@@ -497,7 +513,7 @@ fn kernel_extract_single_value(
         out_ptr[0] = in_ptr[idx]
 
 
-fn kernel_masked_argmax_and_error(
+def kernel_masked_argmax_and_error(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     mask_ptr: UnsafePointer[Float32, MutAnyOrigin],
     result_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -530,10 +546,10 @@ fn kernel_masked_argmax_and_error(
 
     var i = tid
     while i < n:
-        var m = mask_ptr[UInt(i)]
+        var m = mask_ptr[Int(i)]
         if m > Float32(0.5):
             # This index is available (not used as pivot)
-            var d = diag_ptr[UInt(i)]
+            var d = diag_ptr[Int(i)]
             if d > local_max_val or (
                 d == local_max_val and (local_max_idx < 0 or i < local_max_idx)
             ):
@@ -609,7 +625,7 @@ fn kernel_masked_argmax_and_error(
         result_ptr[2] = total_abs  # sum of |diag[i]| for unmasked entries
 
 
-fn kernel_gather_L_coefficients(
+def kernel_gather_L_coefficients(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     pivot_idx: Int,
@@ -630,13 +646,13 @@ fn kernel_gather_L_coefficients(
         num_coeffs: Number of coefficients to gather (= current rank iteration m)
     """
     var j = block_idx.x * block_dim.x + thread_idx.x
-    if j >= UInt(num_coeffs):
+    if j >= Int(num_coeffs):
         return
     # L[j, pivot_idx] = L_ptr[j * n + pivot_idx]
-    out_ptr[j] = L_ptr[UInt(j) * UInt(n) + UInt(pivot_idx)]
+    out_ptr[j] = L_ptr[Int(j) * Int(n) + Int(pivot_idx)]
 
 
-fn kernel_orthogonalize_L_column_batched(
+def kernel_orthogonalize_L_column_batched(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     coeffs_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -655,18 +671,18 @@ fn kernel_orthogonalize_L_column_batched(
         num_prev_cols: Number of previous columns (= m)
     """
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i >= UInt(n):
+    if i >= Int(n):
         return
     
     # L[i, m] -= sum_j coeffs[j] * L[i, j]
     var sum = Float32(0.0)
     for j in range(num_prev_cols):
-        sum += coeffs_ptr[j] * L_ptr[UInt(j) * UInt(n) + i]
+        sum += coeffs_ptr[j] * L_ptr[Int(j) * Int(n) + i]
     
-    L_ptr[UInt(m) * UInt(n) + i] -= sum
+    L_ptr[Int(m) * Int(n) + i] -= sum
 
 
-fn kernel_scale_and_store_column(
+def kernel_scale_and_store_column(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     Kv_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scale: Float32,
@@ -675,13 +691,13 @@ fn kernel_scale_and_store_column(
 ) -> None:
     """Store scaled column: L[:, col_idx] = Kv * scale."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     # L is column-major: L[i, col] = L_ptr[col * n + i]
-    L_ptr[UInt(col_idx) * UInt(n) + idx] = Kv_ptr[idx] * scale
+    L_ptr[Int(col_idx) * Int(n) + idx] = Kv_ptr[idx] * scale
 
 
-fn kernel_scale_column_inplace(
+def kernel_scale_column_inplace(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     col_idx: Int,
@@ -689,14 +705,14 @@ fn kernel_scale_column_inplace(
 ) -> None:
     """Scale column in place: L[:, col_idx] *= scale."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     # L is column-major: L[i, col] = L_ptr[col * n + i]
-    var offset = UInt(col_idx) * UInt(n) + idx
+    var offset = Int(col_idx) * Int(n) + idx
     L_ptr[offset] = L_ptr[offset] * scale
 
 
-fn kernel_update_diagonal_from_L(
+def kernel_update_diagonal_from_L(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -704,14 +720,14 @@ fn kernel_update_diagonal_from_L(
 ) -> None:
     """Update diagonal: diag[i] -= L[i, col_idx]^2."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     # L is column-major: L[i, col] = L_ptr[col * n + i]
-    var L_val = L_ptr[UInt(col_idx) * UInt(n) + idx]
+    var L_val = L_ptr[Int(col_idx) * Int(n) + idx]
     diag_ptr[idx] -= L_val * L_val
 
 
-fn kernel_update_diagonal_from_L_masked(
+def kernel_update_diagonal_from_L_masked(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     mask_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -724,17 +740,17 @@ fn kernel_update_diagonal_from_L_masked(
     and 0.0 for indices that have been used as pivots.
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     # Only update if this index is still available (mask > 0.5)
     if mask_ptr[idx] > Float32(0.5):
         # L is column-major: L[i, col] = L_ptr[col * n + i]
-        var L_val = L_ptr[UInt(col_idx) * UInt(n) + idx]
+        var L_val = L_ptr[Int(col_idx) * Int(n) + idx]
         diag_ptr[idx] -= L_val * L_val
 
 
-fn kernel_dot_columns_warp(
+def kernel_dot_columns_warp(
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     result_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -752,8 +768,8 @@ fn kernel_dot_columns_warp(
     var idx = Int(lane)
     while idx < n:
         # L is column-major: L[i, col] = L_ptr[col * n + i]
-        var L_j = L_ptr[UInt(col_j) * UInt(n) + UInt(idx)]
-        var L_m = L_ptr[UInt(col_m) * UInt(n) + UInt(idx)]
+        var L_j = L_ptr[Int(col_j) * Int(n) + Int(idx)]
+        var L_m = L_ptr[Int(col_m) * Int(n) + Int(idx)]
         partial_sum += L_j * L_m
         idx += WARP_SIZE
     
@@ -769,7 +785,7 @@ fn kernel_dot_columns_warp(
 # Host Functions
 # =============================================================================
 
-fn build_pivoted_cholesky_precond_gpu[T: MatvecProvider](
+def build_pivoted_cholesky_precond_gpu[T: MatvecProvider](
     provider: T,
     rank: Int = 10,
     error_tol: Float32 = 1e-3,
@@ -1080,7 +1096,7 @@ fn build_pivoted_cholesky_precond_gpu[T: MatvecProvider](
     return precond_temp^
 
 
-fn _compute_LTL_plus_noise_inv(
+def _compute_LTL_plus_noise_inv(
     ctx: DeviceContext,
     L_device: DeviceBuffer[float_dtype],
     n: Int,
@@ -1207,7 +1223,7 @@ fn _compute_LTL_plus_noise_inv(
     return LTL_inv^
 
 
-fn _compute_LTL_plus_noise_inv_vector(
+def _compute_LTL_plus_noise_inv_vector(
     ctx: DeviceContext,
     L_device: DeviceBuffer[float_dtype],
     noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1280,7 +1296,7 @@ fn _compute_LTL_plus_noise_inv_vector(
 # GPU kernel for L^T @ L (replaces CPU triple-nested loop)
 # =============================================================================
 
-fn kernel_ltl_syrk(
+def kernel_ltl_syrk(
     M_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -1344,7 +1360,7 @@ fn kernel_ltl_syrk(
             M_ptr[element_idx] = result
 
 
-fn kernel_ltl_syrk_vector_noise(
+def kernel_ltl_syrk_vector_noise(
     M_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1392,7 +1408,7 @@ fn kernel_ltl_syrk_vector_noise(
             M_ptr[element_idx] = result
 
 
-fn kernel_add_sqrt_noise_vector(
+def kernel_add_sqrt_noise_vector(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_sample_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1402,13 +1418,29 @@ fn kernel_add_sqrt_noise_vector(
     """Compute out[row, col] += sqrt(noise[row]) * eps[row, col]."""
     var i = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
-    var idx = UInt(col) * UInt(n) + UInt(i)
+    var idx = Int(col) * Int(n) + Int(i)
     out_ptr[idx] += sqrt(noise_ptr[i]) * noise_sample_ptr[idx]
 
 
-fn compute_precond_log_det(
+def kernel_scale_by_sqrt_noise_vector(
+    out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    noise_sample_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    n: Int,
+    num_cols: Int,
+) -> None:
+    """Compute out[row, col] = sqrt(noise[row]) * eps[row, col]."""
+    var i = block_idx.x * block_dim.x + thread_idx.x
+    var col = block_idx.y * block_dim.y + thread_idx.y
+    if i >= Int(n) or col >= Int(num_cols):
+        return
+    var idx = Int(col) * Int(n) + Int(i)
+    out_ptr[idx] = sqrt(noise_ptr[i]) * noise_sample_ptr[idx]
+
+
+def compute_precond_log_det(
     ctx: DeviceContext,
     precond: PivotedCholeskyPrecond,
 ) raises -> Float32:
@@ -1434,6 +1466,20 @@ fn compute_precond_log_det(
     var rank = precond.rank
     var noise = precond.noise
     var use_vector_noise = precond.noise_mode != 0
+
+    if rank <= 0:
+        if use_vector_noise:
+            var noise_host = ctx.enqueue_create_host_buffer[DType.float32](n)
+            var noise_buf = DeviceBuffer[DType.float32](ctx, precond.noise_vec_ptr, n, owning=False)
+            ctx.enqueue_copy(dst_buf=noise_host, src_buf=noise_buf)
+            ctx.synchronize()
+            var log_det_D = Float32(0.0)
+            for row in range(n):
+                log_det_D += log(noise_host[row])
+            _ = noise_buf
+            _ = noise_host
+            return log_det_D
+        return Float32(n) * log(noise)
 
     # Step 1: Compute M = I_r + (1/noise) * L^T @ L on GPU [rank × rank]
     # L is already on GPU (precond.L), no D2H copy needed.
@@ -1517,7 +1563,7 @@ fn compute_precond_log_det(
     return log_det_P
 
 
-fn apply_pivoted_cholesky_precond(
+def apply_pivoted_cholesky_precond(
     ctx: DeviceContext,
     precond: PivotedCholeskyPrecond,
     v_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1643,7 +1689,7 @@ fn apply_pivoted_cholesky_precond(
     _ = t4_end  # Suppress unused variable warning
 
 
-fn apply_pivoted_cholesky_precond_gpu(
+def apply_pivoted_cholesky_precond_gpu(
     ctx: DeviceContext,
     precond: PivotedCholeskyPrecond,
     v_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1686,7 +1732,23 @@ fn apply_pivoted_cholesky_precond_gpu(
             " > max_num_cols=" + String(precond.max_num_cols) +
             ". Rebuild preconditioner with larger max_num_cols."
         )
-    
+
+    if rank <= 0:
+        var grid_rank0 = ((n + 15) // 16, (num_cols + 15) // 16)
+        if precond.noise_mode != 0:
+            ctx.enqueue_function[kernel_row_scale_by_inv_noise](
+                out_device_ptr, v_device_ptr, precond.noise_vec_ptr, n, num_cols,
+                grid_dim=grid_rank0, block_dim=(16, 16),
+            )
+        else:
+            ctx.enqueue_function[kernel_scale_by_scalar](
+                out_device_ptr, v_device_ptr, noise_inv, n, num_cols,
+                grid_dim=grid_rank0, block_dim=(16, 16),
+            )
+        if sync:
+            ctx.synchronize()
+        return
+
     with ProfileBlock[False]("PRECOND_apply_total"):  # Disabled: called 200+ times per iter
         # Use pre-allocated work buffers from preconditioner (no allocation needed!)
         # This eliminates per-iteration buffer allocations in the CG loop
@@ -1714,13 +1776,13 @@ fn apply_pivoted_cholesky_precond_gpu(
         # Reinterpret as row-major: v becomes [num_cols, n], L becomes [rank, n]
         # We want w = L^T @ v, which in row-major is: w^T = v^T @ L
         # So: w[num_cols, rank] = v[num_cols, n] @ L[rank, n]^T
-        var v_ndbuf = NDBuffer[DType.float32, 2](input_for_ltv_ptr, (num_cols, n))
-        var L_ndbuf = NDBuffer[DType.float32, 2](precond.L.unsafe_ptr(), (rank, n))
-        var w_ndbuf = NDBuffer[DType.float32, 2](w_ptr, (num_cols, rank))
+        var v_ndbuf = make_f32_2d_tensor(input_for_ltv_ptr, num_cols, n)
+        var L_ndbuf = make_f32_2d_tensor(precond.L.unsafe_ptr(), rank, n)
+        var w_ndbuf = make_f32_2d_tensor(w_ptr, num_cols, rank)
         
         var opt_ctx = Optional[DeviceContext](ctx)
         # CORRECT: Use transpose_b=True (verified by isolated test)
-        max_matmul[transpose_b=True, target="gpu"](w_ndbuf, v_ndbuf, L_ndbuf, opt_ctx)
+        blas_matmul[use_tf32=False](ctx, w_ndbuf, v_ndbuf, L_ndbuf, c_row_major=True, transpose_b=True)
         
         # Step 2: u = LTL_inv @ w [rank × num_cols] using custom kernel
         # Use cached LTL_plus_noise_inv_device (no copy needed!)
@@ -1739,10 +1801,10 @@ fn apply_pivoted_cholesky_precond_gpu(
         # Reinterpret as row-major: u becomes [num_cols, rank], L becomes [rank, n]
         # We want z = L @ u, which in row-major is: z^T = u^T @ L^T
         # So: z[num_cols, n] = u[num_cols, rank] @ L[rank, n]^T
-        var u_ndbuf = NDBuffer[DType.float32, 2](u_ptr, (num_cols, rank))
-        var z_ndbuf = NDBuffer[DType.float32, 2](z_ptr, (num_cols, n))
+        var u_ndbuf = make_f32_2d_tensor(u_ptr, num_cols, rank)
+        var z_ndbuf = make_f32_2d_tensor(z_ptr, num_cols, n)
         # CORRECT: NO transpose (verified by isolated test)
-        max_matmul[target="gpu"](z_ndbuf, u_ndbuf, L_ndbuf, opt_ctx)
+        blas_matmul[use_tf32=False](ctx, z_ndbuf, u_ndbuf, L_ndbuf, c_row_major=True)
         
         # Step 4: out = (1/noise) * (v - z)
         var grid_4 = ((n + BLOCK_SIZE - 1) // BLOCK_SIZE,
@@ -1770,7 +1832,7 @@ fn apply_pivoted_cholesky_precond_gpu(
 # GPU Probe Vector Generation for Preconditioned SLQ
 # =============================================================================
 
-fn kernel_generate_rademacher(
+def kernel_generate_rademacher(
     output: UnsafePointer[Float32, MutAnyOrigin],
     seed: UInt64,
     size: Int,
@@ -1786,7 +1848,7 @@ fn kernel_generate_rademacher(
         size: Number of values to generate
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     # Initialize state with seed and index (use golden ratio hash for mixing)
@@ -1802,7 +1864,7 @@ fn kernel_generate_rademacher(
     output[idx] = Float32(1.0) if (state & UInt64(0x20000)) != UInt64(0) else Float32(-1.0)
 
 
-fn kernel_axpy_scalar(
+def kernel_axpy_scalar(
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha: Float32,
@@ -1810,12 +1872,12 @@ fn kernel_axpy_scalar(
 ) -> None:
     """Compute y += alpha * x (scalar alpha version)."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     y_ptr[idx] += alpha * x_ptr[idx]
 
 
-fn kernel_normalize_columns(
+def kernel_normalize_columns(
     data_ptr: UnsafePointer[Float32, MutAnyOrigin],
     norms_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -1831,7 +1893,7 @@ fn kernel_normalize_columns(
     """
     # Each block handles one column
     var col = block_idx.x
-    if col >= UInt(num_cols):
+    if col >= Int(num_cols):
         return
     
     var tid = Int(thread_idx.x)
@@ -1841,7 +1903,7 @@ fn kernel_normalize_columns(
     var partial_sum = Float32(0.0)
     var i = tid
     while i < n:
-        var val = data_ptr[UInt(col) * UInt(n) + UInt(i)]
+        var val = data_ptr[Int(col) * Int(n) + Int(i)]
         partial_sum += val * val
         i += bs
     
@@ -1874,11 +1936,11 @@ fn kernel_normalize_columns(
     # Normalize using all threads with strided access.
     i = tid
     while i < n:
-        data_ptr[UInt(col) * UInt(n) + UInt(i)] /= norm
+        data_ptr[Int(col) * Int(n) + Int(i)] /= norm
         i += bs
 
 
-fn normalize_columns_gpu(
+def normalize_columns_gpu(
     ctx: DeviceContext,
     data: DeviceBuffer[float_dtype],
     norms_out: DeviceBuffer[float_dtype],
@@ -1906,7 +1968,7 @@ fn normalize_columns_gpu(
         ctx.synchronize()
 
 
-fn sample_from_preconditioner_gpu(
+def sample_from_preconditioner_gpu(
     ctx: DeviceContext,
     precond: PivotedCholeskyPrecond,
     num_samples: Int,
@@ -1937,7 +1999,31 @@ fn sample_from_preconditioner_gpu(
     """
     var n = precond.n
     var rank = precond.rank
-    
+
+    if rank <= 0:
+        var z_noise_device = ctx.enqueue_create_buffer[float_dtype](n * num_samples)
+        ctx.enqueue_function[kernel_gpu_gaussian](
+            z_noise_device.unsafe_ptr(), n * num_samples, seed_val + UInt64(1000000),
+            grid_dim=((n * num_samples + 255) // 256,), block_dim=(256,)
+        )
+        var out_device = ctx.enqueue_create_buffer[float_dtype](n * num_samples)
+        if precond.noise_mode != 0:
+            ctx.enqueue_function[kernel_scale_by_sqrt_noise_vector](
+                out_device.unsafe_ptr(), z_noise_device.unsafe_ptr(), precond.noise_vec_ptr,
+                n, num_samples,
+                grid_dim=((n + 255) // 256, num_samples), block_dim=(256, 1),
+            )
+        else:
+            var noise_scale = sqrt(precond.noise)
+            ctx.enqueue_function[kernel_scale_by_scalar](
+                out_device.unsafe_ptr(), z_noise_device.unsafe_ptr(), noise_scale,
+                n, num_samples,
+                grid_dim=((n + 15) // 16, (num_samples + 15) // 16), block_dim=(16, 16),
+            )
+        ctx.synchronize()
+        _ = z_noise_device
+        return out_device^
+
     # Seed the RNG for reproducibility
     random_seed(Int(seed_val))
     
@@ -1982,13 +2068,13 @@ fn sample_from_preconditioner_gpu(
     # This matches the verified-correct pattern in apply_pivoted_cholesky_precond_gpu
     
     with ProfileBlock[PROFILING]("PRECOND_sample_L_matmul"):
-        var z_rank_ndbuf = NDBuffer[DType.float32, 2](z_rank_device.unsafe_ptr(), (num_samples, rank))
-        var L_ndbuf = NDBuffer[DType.float32, 2](precond.L.unsafe_ptr(), (rank, n))
-        var z_ndbuf = NDBuffer[DType.float32, 2](z_device.unsafe_ptr(), (num_samples, n))
+        var z_rank_ndbuf = make_f32_2d_tensor(z_rank_device.unsafe_ptr(), num_samples, rank)
+        var L_ndbuf = make_f32_2d_tensor(precond.L.unsafe_ptr(), rank, n)
+        var z_ndbuf = make_f32_2d_tensor(z_device.unsafe_ptr(), num_samples, n)
         
         # FIXED: No transpose - matches apply_pivoted_cholesky_precond_gpu (line 1341)
         var opt_ctx = Optional[DeviceContext](ctx)
-        max_matmul[target="gpu"](z_ndbuf, z_rank_ndbuf, L_ndbuf, opt_ctx)
+        blas_matmul[use_tf32=False](ctx, z_ndbuf, z_rank_ndbuf, L_ndbuf, c_row_major=True)
         ctx.synchronize()
     
     # Step 4: Add noise component: z += sqrt(noise) * z_noise or sqrt(D_i) * z_noise.
@@ -2011,7 +2097,7 @@ fn sample_from_preconditioner_gpu(
     return z_device^
 
 
-fn sample_from_preconditioner_gpu_pooled(
+def sample_from_preconditioner_gpu_pooled(
     ctx: DeviceContext,
     precond: PivotedCholeskyPrecond,
     num_samples: Int,
@@ -2048,7 +2134,31 @@ fn sample_from_preconditioner_gpu_pooled(
     """
     var n = precond.n
     var rank = precond.rank
-    
+
+    if rank <= 0:
+        with ProfileBlock[PROFILING]("PRECOND_sample_gpu_randn"):
+            var noise_blocks = (n * num_samples + 255) // 256
+            ctx.enqueue_function[kernel_gpu_gaussian](
+                z_noise_device.unsafe_ptr(), n * num_samples,
+                UInt64(seed_val + 12345),
+                grid_dim=(noise_blocks,), block_dim=(256,),
+            )
+        if precond.noise_mode != 0:
+            ctx.enqueue_function[kernel_scale_by_sqrt_noise_vector](
+                out_device.unsafe_ptr(), z_noise_device.unsafe_ptr(), precond.noise_vec_ptr,
+                n, num_samples,
+                grid_dim=((n + 255) // 256, num_samples), block_dim=(256, 1),
+            )
+        else:
+            var noise_scale = sqrt(precond.noise)
+            ctx.enqueue_function[kernel_scale_by_scalar](
+                out_device.unsafe_ptr(), z_noise_device.unsafe_ptr(), noise_scale,
+                n, num_samples,
+                grid_dim=((n + 15) // 16, (num_samples + 15) // 16), block_dim=(16, 16),
+            )
+        ctx.synchronize()
+        return
+
     # Step 1: Generate Gaussian vectors directly on GPU (no CPU randn, no H2D copy)
     with ProfileBlock[PROFILING]("PRECOND_sample_gpu_randn"):
         var rank_blocks = (rank * num_samples + 255) // 256
@@ -2070,14 +2180,14 @@ fn sample_from_preconditioner_gpu_pooled(
     # Column-major z_rank [rank, num_samples] reinterpreted as row-major is [num_samples, rank]
     # Column-major out [n, num_samples] reinterpreted as row-major is [num_samples, n]
     # So: C[num_samples, n] = A[num_samples, rank] @ B[rank, n] (NO transpose)
-    var z_rank_ndbuf = NDBuffer[DType.float32, 2](z_rank_device.unsafe_ptr(), (num_samples, rank))
-    var L_ndbuf = NDBuffer[DType.float32, 2](precond.L.unsafe_ptr(), (rank, n))
-    var z_ndbuf = NDBuffer[DType.float32, 2](out_device.unsafe_ptr(), (num_samples, n))
+    var z_rank_ndbuf = make_f32_2d_tensor(z_rank_device.unsafe_ptr(), num_samples, rank)
+    var L_ndbuf = make_f32_2d_tensor(precond.L.unsafe_ptr(), rank, n)
+    var z_ndbuf = make_f32_2d_tensor(out_device.unsafe_ptr(), num_samples, n)
     
     # FIXED: No transpose - matches apply_pivoted_cholesky_precond_gpu (line 1341)
     # No sync needed - axpy kernel will wait for matmul
     var opt_ctx = Optional[DeviceContext](ctx)
-    max_matmul[target="gpu"](z_ndbuf, z_rank_ndbuf, L_ndbuf, opt_ctx)
+    blas_matmul[use_tf32=False](ctx, z_ndbuf, z_rank_ndbuf, L_ndbuf, c_row_major=True)
     
     # Step 4: Add noise component: out += sqrt(noise) * z_noise or sqrt(D_i) * z_noise
     # No sync needed - subsequent kernels will wait
@@ -2101,7 +2211,7 @@ fn sample_from_preconditioner_gpu_pooled(
 # Unified Preconditioner Builder with GradientProvider Trait
 # =============================================================================
 
-fn build_pivoted_cholesky_precond_unified[P: ForwardProvider](
+def build_pivoted_cholesky_precond_unified[P: ForwardProvider](
     provider: P,
     rank: Int = 10,
     error_tol: Float32 = 1e-3,
@@ -2110,7 +2220,7 @@ fn build_pivoted_cholesky_precond_unified[P: ForwardProvider](
     adaptive_tol: Float32 = 0.01,
     seed: UInt64 = 42,
     noise_mode: Int = 0,
-    noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    noise_vec_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
 ) raises -> PivotedCholeskyPrecond:
     """Build low-rank Pivoted Cholesky preconditioner with GPU acceleration.
     

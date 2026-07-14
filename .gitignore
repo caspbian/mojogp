@@ -7,6 +7,7 @@ __pycache__/
 .eggs/
 build/
 dist/
+output/
 htmlcov/
 *.whl
 .coverage
@@ -59,6 +60,7 @@ env/
 .env.*
 .envrc
 .claude/
+.agents/
 .opencode/
 .opencode-session
 opencode.json
@@ -71,8 +73,9 @@ Taskfile.yml
 
 # Mojo/MAX build artifacts and caches
 *.so
-!accelerator_packages/sm*/src/mojogp_cuda_sm*/mojogp_jit_engine.so
+!accelerator_packages/sm*/src/mojogp_cuda_sm*/mojogp_jit_engine*.so
 *.mojopkg
+*.mojoc
 __mojocache__/
 .max_cache/
 max_runtime_libs/
@@ -92,7 +95,13 @@ notebooks/*
 !notebooks/examples/
 !notebooks/examples/*.py
 !notebooks/examples/README.md
-notebooks/examples/__marimo__/
+!notebooks/examples/__marimo__/
+notebooks/examples/__marimo__/*
+!notebooks/examples/__marimo__/ipynb/
+!notebooks/examples/__marimo__/ipynb/*.ipynb
+!notebooks/examples/__marimo__/html/
+!notebooks/examples/__marimo__/html/*.html
+!notebooks/examples/__marimo__/render_manifest.json
 
 # Documentation build outputs and internal notes
 site/
@@ -114,6 +123,8 @@ docs/templates/*
 # Local archives and worktrees
 .archive/
 archive/
+books/
+.release-state/
 .worktrees/
 .playwright-mcp/
 tmp/
@@ -138,7 +149,11 @@ configs/
 !/scripts/summarize_benchmark_scaling.py
 !/scripts/validate_blocked_blas_exact_prediction.py
 !/scripts/vastai_distributed_scaling.py
-tools/
+/tools/*
+!/tools/check_release_version.py
+!/tools/preflight_system_tests.py
+!/tools/validate_notebooks.py
+!/tools/render_marimo_notebooks.py
 mojo_docs/
 papers/
 .dockerignore

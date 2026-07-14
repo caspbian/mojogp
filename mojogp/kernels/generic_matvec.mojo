@@ -8,10 +8,10 @@ so passing a kernel function as a parameter has zero runtime cost - the function
 call is inlined directly into the generated GPU code.
 """
 
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.sync import barrier
-from gpu.memory import external_memory, AddressSpace
-from memory import UnsafePointer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.sync import barrier
+from std.gpu.memory import external_memory, AddressSpace
+from std.memory import UnsafePointer
 from .kernel_params import KernelParams
 
 
@@ -19,7 +19,7 @@ from .kernel_params import KernelParams
 # Generic Forward Matvec Template (8x Unrolled)
 # =============================================================================
 
-fn kernel_forward_matvec_8x[
+def kernel_forward_matvec_8x[
     DIM: Int,
     kernel_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -58,19 +58,19 @@ fn kernel_forward_matvec_8x[
         noise: Noise variance σ²
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -83,14 +83,14 @@ fn kernel_forward_matvec_8x[
         # 8x unrolled main loop
         var j = 0
         while j + 7 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
-            var v4 = v_ptr[col_offset + UInt(j + 4)]
-            var v5 = v_ptr[col_offset + UInt(j + 5)]
-            var v6 = v_ptr[col_offset + UInt(j + 6)]
-            var v7 = v_ptr[col_offset + UInt(j + 7)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
+            var v4 = v_ptr[col_offset + Int(j + 4)]
+            var v5 = v_ptr[col_offset + Int(j + 5)]
+            var v6 = v_ptr[col_offset + Int(j + 6)]
+            var v7 = v_ptr[col_offset + Int(j + 7)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -103,15 +103,15 @@ fn kernel_forward_matvec_8x[
             
             @parameter
             for d in range(DIM):
-                var base = UInt(j) * UInt(DIM) + UInt(d)
+                var base = Int(j) * Int(DIM) + Int(d)
                 x_j0[d] = x_ptr[base]
-                x_j1[d] = x_ptr[base + UInt(DIM)]
-                x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                x_j3[d] = x_ptr[base + UInt(3 * DIM)]
-                x_j4[d] = x_ptr[base + UInt(4 * DIM)]
-                x_j5[d] = x_ptr[base + UInt(5 * DIM)]
-                x_j6[d] = x_ptr[base + UInt(6 * DIM)]
-                x_j7[d] = x_ptr[base + UInt(7 * DIM)]
+                x_j1[d] = x_ptr[base + Int(DIM)]
+                x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                x_j3[d] = x_ptr[base + Int(3 * DIM)]
+                x_j4[d] = x_ptr[base + Int(4 * DIM)]
+                x_j5[d] = x_ptr[base + Int(5 * DIM)]
+                x_j6[d] = x_ptr[base + Int(6 * DIM)]
+                x_j7[d] = x_ptr[base + Int(7 * DIM)]
             
             # Kernel function calls - INLINED at compile time
             sum0 += kernel_fn[DIM](x_row, x_j0, params) * v0
@@ -130,20 +130,20 @@ fn kernel_forward_matvec_8x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-            sum0 += kernel_fn[DIM](x_row, x_j, params) * v_ptr[col_offset + UInt(j)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+            sum0 += kernel_fn[DIM](x_row, x_j, params) * v_ptr[col_offset + Int(j)]
             j += 1
         
         var sum_val = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
-        sum_val += noise * v_ptr[col_offset + UInt(row)]
-        out_ptr[col_offset + UInt(row)] = sum_val
+        sum_val += noise * v_ptr[col_offset + Int(row)]
+        out_ptr[col_offset + Int(row)] = sum_val
 
 
 # =============================================================================
 # Generic Multi-Column Forward Matvec Template (4x Unrolled, Fused Columns)
 # =============================================================================
 
-fn kernel_forward_matvec_multicol[
+def kernel_forward_matvec_multicol[
     DIM: Int,
     NCOLS: Int,
     kernel_fn: fn[D: Int](
@@ -210,25 +210,25 @@ fn kernel_forward_matvec_multicol[
     var x_row2 = InlineArray[Float32, DIM](uninitialized=True)
     var x_row3 = InlineArray[Float32, DIM](uninitialized=True)
     if valid0:
-        var row_offset = UInt(i0) * UInt(DIM)
+        var row_offset = Int(i0) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row0[d] = x_ptr[row_offset + UInt(d)]
+            x_row0[d] = x_ptr[row_offset + Int(d)]
     if valid1:
-        var row_offset = UInt(i1) * UInt(DIM)
+        var row_offset = Int(i1) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row1[d] = x_ptr[row_offset + UInt(d)]
+            x_row1[d] = x_ptr[row_offset + Int(d)]
     if valid2:
-        var row_offset = UInt(i2) * UInt(DIM)
+        var row_offset = Int(i2) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row2[d] = x_ptr[row_offset + UInt(d)]
+            x_row2[d] = x_ptr[row_offset + Int(d)]
     if valid3:
-        var row_offset = UInt(i3) * UInt(DIM)
+        var row_offset = Int(i3) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row3[d] = x_ptr[row_offset + UInt(d)]
+            x_row3[d] = x_ptr[row_offset + Int(d)]
 
     # Per-column accumulators for all 4 rows
     var acc0 = InlineArray[Float32, NCOLS](fill=Float32(0.0))
@@ -246,10 +246,10 @@ fn kernel_forward_matvec_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
 
         barrier()
 
@@ -294,30 +294,30 @@ fn kernel_forward_matvec_multicol[
     if valid0:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i0)] = acc0[c] + noise * v_ptr[col_off + UInt(i0)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i0)] = acc0[c] + noise * v_ptr[col_off + Int(i0)]
     if valid1:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i1)] = acc1[c] + noise * v_ptr[col_off + UInt(i1)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i1)] = acc1[c] + noise * v_ptr[col_off + Int(i1)]
     if valid2:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i2)] = acc2[c] + noise * v_ptr[col_off + UInt(i2)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i2)] = acc2[c] + noise * v_ptr[col_off + Int(i2)]
     if valid3:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i3)] = acc3[c] + noise * v_ptr[col_off + UInt(i3)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i3)] = acc3[c] + noise * v_ptr[col_off + Int(i3)]
 
 
 # =============================================================================
 # Generic Gradient Matvec Template (4x Unrolled)
 # =============================================================================
 
-fn kernel_gradient_matvec_4x[
+def kernel_gradient_matvec_4x[
     DIM: Int,
     gradient_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -351,16 +351,16 @@ fn kernel_gradient_matvec_4x[
             0..DIM-1: per-dimension lengthscale (ARD)
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row]
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     var sum0 = Float32(0.0)
     var sum1 = Float32(0.0)
@@ -370,10 +370,10 @@ fn kernel_gradient_matvec_4x[
     # 4x unrolled loop
     var j = 0
     while j + 3 < n:
-        var v0 = v_ptr[UInt(j)]
-        var v1 = v_ptr[UInt(j + 1)]
-        var v2 = v_ptr[UInt(j + 2)]
-        var v3 = v_ptr[UInt(j + 3)]
+        var v0 = v_ptr[Int(j)]
+        var v1 = v_ptr[Int(j + 1)]
+        var v2 = v_ptr[Int(j + 2)]
+        var v3 = v_ptr[Int(j + 3)]
         
         var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
         var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -382,11 +382,11 @@ fn kernel_gradient_matvec_4x[
         
         @parameter
         for d in range(DIM):
-            var base = UInt(j) * UInt(DIM) + UInt(d)
+            var base = Int(j) * Int(DIM) + Int(d)
             x_j0[d] = x_ptr[base]
-            x_j1[d] = x_ptr[base + UInt(DIM)]
-            x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-            x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+            x_j1[d] = x_ptr[base + Int(DIM)]
+            x_j2[d] = x_ptr[base + Int(2 * DIM)]
+            x_j3[d] = x_ptr[base + Int(3 * DIM)]
         
         # Gradient function calls - INLINED at compile time
         sum0 += gradient_fn[DIM](x_row, x_j0, params, grad_dim) * v0
@@ -401,18 +401,18 @@ fn kernel_gradient_matvec_4x[
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-        sum0 += gradient_fn[DIM](x_row, x_j, params, grad_dim) * v_ptr[UInt(j)]
+            x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+        sum0 += gradient_fn[DIM](x_row, x_j, params, grad_dim) * v_ptr[Int(j)]
         j += 1
     
-    out_ptr[UInt(row)] = sum0 + sum1 + sum2 + sum3
+    out_ptr[Int(row)] = sum0 + sum1 + sum2 + sum3
 
 
 # =============================================================================
 # Generic Multi-Column Gradient Matvec with Shared Memory (KeOps-style)
 # =============================================================================
 
-fn kernel_gradient_matvec_shmem[
+def kernel_gradient_matvec_shmem[
     DIM: Int,
     gradient_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -451,10 +451,10 @@ fn kernel_gradient_matvec_shmem[
 
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     if valid:
-        var row_offset = UInt(i) * UInt(DIM)
+        var row_offset = Int(i) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row[d] = x_ptr[row_offset + UInt(d)]
+            x_row[d] = x_ptr[row_offset + Int(d)]
 
     var acc = Float32(0.0)
 
@@ -467,7 +467,7 @@ fn kernel_gradient_matvec_shmem[
             var shared_base = tid * DIM
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
 
         barrier()
 
@@ -485,13 +485,13 @@ fn kernel_gradient_matvec_shmem[
                     x_j[d] = yj[shared_base + d]
 
                 var gval = gradient_fn[DIM](x_row, x_j, params, grad_dim)
-                acc += gval * v_ptr[UInt(jstart + jrel)]
+                acc += gval * v_ptr[Int(jstart + jrel)]
 
         barrier()
         jstart += bs
 
     if valid:
-        out_ptr[UInt(i)] = acc
+        out_ptr[Int(i)] = acc
 
 
 # =============================================================================
@@ -499,7 +499,7 @@ fn kernel_gradient_matvec_shmem[
 # Mirrors kernel_forward_matvec_multicol but for gradient functions.
 # =============================================================================
 
-fn kernel_gradient_matvec_shmem_multicol[
+def kernel_gradient_matvec_shmem_multicol[
     DIM: Int,
     NCOLS: Int,
     gradient_fn: fn[D: Int](
@@ -556,10 +556,10 @@ fn kernel_gradient_matvec_shmem_multicol[
 
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     if valid:
-        var row_offset = UInt(i) * UInt(DIM)
+        var row_offset = Int(i) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row[d] = x_ptr[row_offset + UInt(d)]
+            x_row[d] = x_ptr[row_offset + Int(d)]
 
     var acc = InlineArray[Float32, NCOLS](fill=Float32(0.0))
 
@@ -571,10 +571,10 @@ fn kernel_gradient_matvec_shmem_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
 
         barrier()
 
@@ -603,8 +603,8 @@ fn kernel_gradient_matvec_shmem_multicol[
     if valid:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i)] = acc[c]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i)] = acc[c]
 
 
 # =============================================================================
@@ -612,7 +612,7 @@ fn kernel_gradient_matvec_shmem_multicol[
 # Computes BOTH dK/dl@V and K@V in a single O(n²) pass.
 # =============================================================================
 
-fn kernel_fused_ls_os_gradient_shmem_multicol[
+def kernel_fused_ls_os_gradient_shmem_multicol[
     DIM: Int,
     NCOLS: Int,
     gradient_fn: fn[D: Int](
@@ -689,25 +689,25 @@ fn kernel_fused_ls_os_gradient_shmem_multicol[
     var x_row2 = InlineArray[Float32, DIM](uninitialized=True)
     var x_row3 = InlineArray[Float32, DIM](uninitialized=True)
     if valid0:
-        var row_offset = UInt(i0) * UInt(DIM)
+        var row_offset = Int(i0) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row0[d] = x_ptr[row_offset + UInt(d)]
+            x_row0[d] = x_ptr[row_offset + Int(d)]
     if valid1:
-        var row_offset = UInt(i1) * UInt(DIM)
+        var row_offset = Int(i1) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row1[d] = x_ptr[row_offset + UInt(d)]
+            x_row1[d] = x_ptr[row_offset + Int(d)]
     if valid2:
-        var row_offset = UInt(i2) * UInt(DIM)
+        var row_offset = Int(i2) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row2[d] = x_ptr[row_offset + UInt(d)]
+            x_row2[d] = x_ptr[row_offset + Int(d)]
     if valid3:
-        var row_offset = UInt(i3) * UInt(DIM)
+        var row_offset = Int(i3) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row3[d] = x_ptr[row_offset + UInt(d)]
+            x_row3[d] = x_ptr[row_offset + Int(d)]
 
     # Two sets of accumulators per row: ls gradient + os gradient
     var ls_acc0 = InlineArray[Float32, NCOLS](fill=Float32(0.0))
@@ -727,10 +727,10 @@ fn kernel_fused_ls_os_gradient_shmem_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
 
         barrier()
 
@@ -785,27 +785,27 @@ fn kernel_fused_ls_os_gradient_shmem_multicol[
     if valid0:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i0)] = ls_acc0[c]
-            os_out_ptr[col_off + UInt(i0)] = os_acc0[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i0)] = ls_acc0[c]
+            os_out_ptr[col_off + Int(i0)] = os_acc0[c]
     if valid1:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i1)] = ls_acc1[c]
-            os_out_ptr[col_off + UInt(i1)] = os_acc1[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i1)] = ls_acc1[c]
+            os_out_ptr[col_off + Int(i1)] = os_acc1[c]
     if valid2:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i2)] = ls_acc2[c]
-            os_out_ptr[col_off + UInt(i2)] = os_acc2[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i2)] = ls_acc2[c]
+            os_out_ptr[col_off + Int(i2)] = os_acc2[c]
     if valid3:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i3)] = ls_acc3[c]
-            os_out_ptr[col_off + UInt(i3)] = os_acc3[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i3)] = ls_acc3[c]
+            os_out_ptr[col_off + Int(i3)] = os_acc3[c]
 
 
 # =============================================================================
@@ -814,7 +814,7 @@ fn kernel_fused_ls_os_gradient_shmem_multicol[
 # Proven 1.7x faster than 3 separate launches in isolated testing.
 # =============================================================================
 
-fn kernel_fused_3param_gradient_shmem_multicol[
+def kernel_fused_3param_gradient_shmem_multicol[
     DIM: Int,
     NCOLS: Int,
     ls_gradient_fn: fn[D: Int](
@@ -876,25 +876,25 @@ fn kernel_fused_3param_gradient_shmem_multicol[
     var x_row2 = InlineArray[Float32, DIM](uninitialized=True)
     var x_row3 = InlineArray[Float32, DIM](uninitialized=True)
     if valid0:
-        var row_offset = UInt(i0) * UInt(DIM)
+        var row_offset = Int(i0) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row0[d] = x_ptr[row_offset + UInt(d)]
+            x_row0[d] = x_ptr[row_offset + Int(d)]
     if valid1:
-        var row_offset = UInt(i1) * UInt(DIM)
+        var row_offset = Int(i1) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row1[d] = x_ptr[row_offset + UInt(d)]
+            x_row1[d] = x_ptr[row_offset + Int(d)]
     if valid2:
-        var row_offset = UInt(i2) * UInt(DIM)
+        var row_offset = Int(i2) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row2[d] = x_ptr[row_offset + UInt(d)]
+            x_row2[d] = x_ptr[row_offset + Int(d)]
     if valid3:
-        var row_offset = UInt(i3) * UInt(DIM)
+        var row_offset = Int(i3) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row3[d] = x_ptr[row_offset + UInt(d)]
+            x_row3[d] = x_ptr[row_offset + Int(d)]
 
     var ls_acc0 = InlineArray[Float32, NCOLS](fill=Float32(0.0))
     var p1_acc0 = InlineArray[Float32, NCOLS](fill=Float32(0.0))
@@ -917,10 +917,10 @@ fn kernel_fused_3param_gradient_shmem_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
 
         barrier()
 
@@ -983,38 +983,38 @@ fn kernel_fused_3param_gradient_shmem_multicol[
     if valid0:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i0)] = ls_acc0[c]
-            p1_out_ptr[col_off + UInt(i0)] = p1_acc0[c]
-            os_out_ptr[col_off + UInt(i0)] = os_acc0[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i0)] = ls_acc0[c]
+            p1_out_ptr[col_off + Int(i0)] = p1_acc0[c]
+            os_out_ptr[col_off + Int(i0)] = os_acc0[c]
     if valid1:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i1)] = ls_acc1[c]
-            p1_out_ptr[col_off + UInt(i1)] = p1_acc1[c]
-            os_out_ptr[col_off + UInt(i1)] = os_acc1[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i1)] = ls_acc1[c]
+            p1_out_ptr[col_off + Int(i1)] = p1_acc1[c]
+            os_out_ptr[col_off + Int(i1)] = os_acc1[c]
     if valid2:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i2)] = ls_acc2[c]
-            p1_out_ptr[col_off + UInt(i2)] = p1_acc2[c]
-            os_out_ptr[col_off + UInt(i2)] = os_acc2[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i2)] = ls_acc2[c]
+            p1_out_ptr[col_off + Int(i2)] = p1_acc2[c]
+            os_out_ptr[col_off + Int(i2)] = os_acc2[c]
     if valid3:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            ls_out_ptr[col_off + UInt(i3)] = ls_acc3[c]
-            p1_out_ptr[col_off + UInt(i3)] = p1_acc3[c]
-            os_out_ptr[col_off + UInt(i3)] = os_acc3[c]
+            var col_off = Int(c) * Int(n)
+            ls_out_ptr[col_off + Int(i3)] = ls_acc3[c]
+            p1_out_ptr[col_off + Int(i3)] = p1_acc3[c]
+            os_out_ptr[col_off + Int(i3)] = os_acc3[c]
 
 
 # =============================================================================
 # Generic 2D Gradient Matvec Template (4x Unrolled, Parallelized over rows AND columns)
 # =============================================================================
 
-fn kernel_gradient_matvec_2d_4x[
+def kernel_gradient_matvec_2d_4x[
     DIM: Int,
     gradient_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -1059,17 +1059,17 @@ fn kernel_gradient_matvec_2d_4x[
     var row = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y  # One column per y-block
     
-    if row >= UInt(n) or col >= UInt(num_cols):
+    if row >= Int(n) or col >= Int(num_cols):
         return
     
-    var col_offset = UInt(col) * UInt(n)
-    var row_offset = UInt(row) * UInt(DIM)
+    var col_offset = Int(col) * Int(n)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     # Compute single (row, col) output with 4x unrolling
     var sum0 = Float32(0.0)
@@ -1080,10 +1080,10 @@ fn kernel_gradient_matvec_2d_4x[
     # 4x unrolled loop
     var j = 0
     while j + 3 < n:
-        var v0 = v_ptr[col_offset + UInt(j)]
-        var v1 = v_ptr[col_offset + UInt(j + 1)]
-        var v2 = v_ptr[col_offset + UInt(j + 2)]
-        var v3 = v_ptr[col_offset + UInt(j + 3)]
+        var v0 = v_ptr[col_offset + Int(j)]
+        var v1 = v_ptr[col_offset + Int(j + 1)]
+        var v2 = v_ptr[col_offset + Int(j + 2)]
+        var v3 = v_ptr[col_offset + Int(j + 3)]
         
         var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
         var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -1092,11 +1092,11 @@ fn kernel_gradient_matvec_2d_4x[
         
         @parameter
         for d in range(DIM):
-            var base = UInt(j) * UInt(DIM) + UInt(d)
+            var base = Int(j) * Int(DIM) + Int(d)
             x_j0[d] = x_ptr[base]
-            x_j1[d] = x_ptr[base + UInt(DIM)]
-            x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-            x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+            x_j1[d] = x_ptr[base + Int(DIM)]
+            x_j2[d] = x_ptr[base + Int(2 * DIM)]
+            x_j3[d] = x_ptr[base + Int(3 * DIM)]
         
         # Gradient function calls - INLINED at compile time
         sum0 += gradient_fn[DIM](x_row, x_j0, params, grad_dim) * v0
@@ -1111,18 +1111,18 @@ fn kernel_gradient_matvec_2d_4x[
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-        sum0 += gradient_fn[DIM](x_row, x_j, params, grad_dim) * v_ptr[col_offset + UInt(j)]
+            x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+        sum0 += gradient_fn[DIM](x_row, x_j, params, grad_dim) * v_ptr[col_offset + Int(j)]
         j += 1
     
-    out_ptr[col_offset + UInt(row)] = sum0 + sum1 + sum2 + sum3
+    out_ptr[col_offset + Int(row)] = sum0 + sum1 + sum2 + sum3
 
 
 # =============================================================================
 # Generic Cross-Covariance Matvec Template (8x Unrolled)
 # =============================================================================
 
-fn kernel_cross_matvec_8x[
+def kernel_cross_matvec_8x[
     DIM: Int,
     kernel_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -1155,16 +1155,16 @@ fn kernel_cross_matvec_8x[
         params: Kernel parameters
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(m):
+    if row >= Int(m):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x_test[row]
     var x_test_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_test_row[d] = x_test_ptr[row_offset + UInt(d)]
+        x_test_row[d] = x_test_ptr[row_offset + Int(d)]
     
     var sum0 = Float32(0.0)
     var sum1 = Float32(0.0)
@@ -1178,14 +1178,14 @@ fn kernel_cross_matvec_8x[
     # 8x unrolled loop over training points
     var j = 0
     while j + 7 < n:
-        var alpha0 = alpha_ptr[UInt(j)]
-        var alpha1 = alpha_ptr[UInt(j + 1)]
-        var alpha2 = alpha_ptr[UInt(j + 2)]
-        var alpha3 = alpha_ptr[UInt(j + 3)]
-        var alpha4 = alpha_ptr[UInt(j + 4)]
-        var alpha5 = alpha_ptr[UInt(j + 5)]
-        var alpha6 = alpha_ptr[UInt(j + 6)]
-        var alpha7 = alpha_ptr[UInt(j + 7)]
+        var alpha0 = alpha_ptr[Int(j)]
+        var alpha1 = alpha_ptr[Int(j + 1)]
+        var alpha2 = alpha_ptr[Int(j + 2)]
+        var alpha3 = alpha_ptr[Int(j + 3)]
+        var alpha4 = alpha_ptr[Int(j + 4)]
+        var alpha5 = alpha_ptr[Int(j + 5)]
+        var alpha6 = alpha_ptr[Int(j + 6)]
+        var alpha7 = alpha_ptr[Int(j + 7)]
         
         var x_train0 = InlineArray[Float32, DIM](uninitialized=True)
         var x_train1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -1198,15 +1198,15 @@ fn kernel_cross_matvec_8x[
         
         @parameter
         for d in range(DIM):
-            var base = UInt(j) * UInt(DIM) + UInt(d)
+            var base = Int(j) * Int(DIM) + Int(d)
             x_train0[d] = x_train_ptr[base]
-            x_train1[d] = x_train_ptr[base + UInt(DIM)]
-            x_train2[d] = x_train_ptr[base + UInt(2 * DIM)]
-            x_train3[d] = x_train_ptr[base + UInt(3 * DIM)]
-            x_train4[d] = x_train_ptr[base + UInt(4 * DIM)]
-            x_train5[d] = x_train_ptr[base + UInt(5 * DIM)]
-            x_train6[d] = x_train_ptr[base + UInt(6 * DIM)]
-            x_train7[d] = x_train_ptr[base + UInt(7 * DIM)]
+            x_train1[d] = x_train_ptr[base + Int(DIM)]
+            x_train2[d] = x_train_ptr[base + Int(2 * DIM)]
+            x_train3[d] = x_train_ptr[base + Int(3 * DIM)]
+            x_train4[d] = x_train_ptr[base + Int(4 * DIM)]
+            x_train5[d] = x_train_ptr[base + Int(5 * DIM)]
+            x_train6[d] = x_train_ptr[base + Int(6 * DIM)]
+            x_train7[d] = x_train_ptr[base + Int(7 * DIM)]
         
         # Kernel function calls - INLINED at compile time
         sum0 += kernel_fn[DIM](x_test_row, x_train0, params) * alpha0
@@ -1225,18 +1225,18 @@ fn kernel_cross_matvec_8x[
         var x_train_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_train_j[d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-        sum0 += kernel_fn[DIM](x_test_row, x_train_j, params) * alpha_ptr[UInt(j)]
+            x_train_j[d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]
+        sum0 += kernel_fn[DIM](x_test_row, x_train_j, params) * alpha_ptr[Int(j)]
         j += 1
     
-    out_ptr[UInt(row)] = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
+    out_ptr[Int(row)] = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
 
 
 # =============================================================================
 # Fused Gradient-Only Matvec Template (4x Unrolled)
 # =============================================================================
 
-fn kernel_fused_gradient_only_ard[
+def kernel_fused_gradient_only_ard[
     DIM: Int,
     NUM_PARAMS: Int,
     fused_fn: fn[D: Int, P: Int](
@@ -1278,18 +1278,18 @@ fn kernel_fused_gradient_only_ard[
         params: Kernel parameters (includes lengthscales, outputscale, etc.)
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         
         @parameter
         if DIM > 16:
@@ -1304,17 +1304,17 @@ fn kernel_fused_gradient_only_ard[
             # 2x unrolled main loop
             var j = 0
             while j + 1 < n:
-                var v0 = v_ptr[col_offset + UInt(j)]
-                var v1 = v_ptr[col_offset + UInt(j + 1)]
+                var v0 = v_ptr[col_offset + Int(j)]
+                var v1 = v_ptr[col_offset + Int(j + 1)]
                 
                 var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
                 var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
                 
                 @parameter
                 for d in range(DIM):
-                    var base = UInt(j) * UInt(DIM) + UInt(d)
+                    var base = Int(j) * Int(DIM) + Int(d)
                     x_j0[d] = x_ptr[base]
-                    x_j1[d] = x_ptr[base + UInt(DIM)]
+                    x_j1[d] = x_ptr[base + Int(DIM)]
                 
                 var k0_buf = InlineArray[Float32, 1](uninitialized=True)
                 var dk0_buf = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
@@ -1342,13 +1342,13 @@ fn kernel_fused_gradient_only_ard[
                 var x_j = InlineArray[Float32, DIM](uninitialized=True)
                 @parameter
                 for d in range(DIM):
-                    x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                    x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
                 
                 var k_buf = InlineArray[Float32, 1](uninitialized=True)
                 var dk_buf = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
                 fused_fn[DIM, NUM_PARAMS](x_row, x_j, params, k_buf.unsafe_ptr(), dk_buf.unsafe_ptr())
                 
-                var v_j = v_ptr[col_offset + UInt(j)]
+                var v_j = v_ptr[col_offset + Int(j)]
                 @parameter
                 for p in range(NUM_PARAMS):
                     grad_sums_rem[p] += dk_buf[p] * v_j
@@ -1358,7 +1358,7 @@ fn kernel_fused_gradient_only_ard[
             @parameter
             for p in range(NUM_PARAMS):
                 var grad_total = grad_sums[p * 2] + grad_sums[p * 2 + 1] + grad_sums_rem[p]
-                out_ptr[UInt(p) * UInt(n * num_cols) + col_offset + UInt(row)] = grad_total
+                out_ptr[Int(p) * Int(n * num_cols) + col_offset + Int(row)] = grad_total
         else:
             # 4x unrolled variant for lower dimensions (DIM <= 16)
             # 4 accumulators per gradient param for ILP
@@ -1370,10 +1370,10 @@ fn kernel_fused_gradient_only_ard[
             # 4x unrolled main loop
             var j = 0
             while j + 3 < n:
-                var v0 = v_ptr[col_offset + UInt(j)]
-                var v1 = v_ptr[col_offset + UInt(j + 1)]
-                var v2 = v_ptr[col_offset + UInt(j + 2)]
-                var v3 = v_ptr[col_offset + UInt(j + 3)]
+                var v0 = v_ptr[col_offset + Int(j)]
+                var v1 = v_ptr[col_offset + Int(j + 1)]
+                var v2 = v_ptr[col_offset + Int(j + 2)]
+                var v3 = v_ptr[col_offset + Int(j + 3)]
                 
                 var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
                 var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -1382,11 +1382,11 @@ fn kernel_fused_gradient_only_ard[
                 
                 @parameter
                 for d in range(DIM):
-                    var base = UInt(j) * UInt(DIM) + UInt(d)
+                    var base = Int(j) * Int(DIM) + Int(d)
                     x_j0[d] = x_ptr[base]
-                    x_j1[d] = x_ptr[base + UInt(DIM)]
-                    x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                    x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+                    x_j1[d] = x_ptr[base + Int(DIM)]
+                    x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                    x_j3[d] = x_ptr[base + Int(3 * DIM)]
                 
                 var k0_buf = InlineArray[Float32, 1](uninitialized=True)
                 var dk0_buf = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
@@ -1428,13 +1428,13 @@ fn kernel_fused_gradient_only_ard[
                 var x_j = InlineArray[Float32, DIM](uninitialized=True)
                 @parameter
                 for d in range(DIM):
-                    x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                    x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
                 
                 var k_buf = InlineArray[Float32, 1](uninitialized=True)
                 var dk_buf = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
                 fused_fn[DIM, NUM_PARAMS](x_row, x_j, params, k_buf.unsafe_ptr(), dk_buf.unsafe_ptr())
                 
-                var v_j = v_ptr[col_offset + UInt(j)]
+                var v_j = v_ptr[col_offset + Int(j)]
                 @parameter
                 for p in range(NUM_PARAMS):
                     grad_sums_rem[p] += dk_buf[p] * v_j
@@ -1444,14 +1444,14 @@ fn kernel_fused_gradient_only_ard[
             @parameter
             for p in range(NUM_PARAMS):
                 var grad_total = grad_sums[p * 4] + grad_sums[p * 4 + 1] + grad_sums[p * 4 + 2] + grad_sums[p * 4 + 3] + grad_sums_rem[p]
-                out_ptr[UInt(p) * UInt(n * num_cols) + col_offset + UInt(row)] = grad_total
+                out_ptr[Int(p) * Int(n * num_cols) + col_offset + Int(row)] = grad_total
 
 
 # =============================================================================
 # Column-Tiled Fused Gradient Matvec (compute kernel ONCE, scatter across TILE cols)
 # =============================================================================
 
-fn kernel_fused_gradient_multicol_ard[
+def kernel_fused_gradient_multicol_ard[
     DIM: Int,
     NUM_PARAMS: Int,
     TILE: Int,
@@ -1517,25 +1517,25 @@ fn kernel_fused_gradient_multicol_ard[
     var x_row2 = InlineArray[Float32, DIM](uninitialized=True)
     var x_row3 = InlineArray[Float32, DIM](uninitialized=True)
     if valid0:
-        var row_offset = UInt(i0) * UInt(DIM)
+        var row_offset = Int(i0) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row0[d] = x_ptr[row_offset + UInt(d)]
+            x_row0[d] = x_ptr[row_offset + Int(d)]
     if valid1:
-        var row_offset = UInt(i1) * UInt(DIM)
+        var row_offset = Int(i1) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row1[d] = x_ptr[row_offset + UInt(d)]
+            x_row1[d] = x_ptr[row_offset + Int(d)]
     if valid2:
-        var row_offset = UInt(i2) * UInt(DIM)
+        var row_offset = Int(i2) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row2[d] = x_ptr[row_offset + UInt(d)]
+            x_row2[d] = x_ptr[row_offset + Int(d)]
     if valid3:
-        var row_offset = UInt(i3) * UInt(DIM)
+        var row_offset = Int(i3) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row3[d] = x_ptr[row_offset + UInt(d)]
+            x_row3[d] = x_ptr[row_offset + Int(d)]
 
     # Accumulators: [NUM_PARAMS × TILE] per row
     var grad_sums0 = InlineArray[Float32, NUM_PARAMS * TILE](fill=Float32(0.0))
@@ -1552,10 +1552,10 @@ fn kernel_fused_gradient_multicol_ard[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(TILE):
-                yj[shared_base + DIM + c] = v_ptr[UInt(col_start + c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(col_start + c) * Int(n) + Int(j)]
 
         barrier()
 
@@ -1620,22 +1620,22 @@ fn kernel_fused_gradient_multicol_ard[
         for p in range(NUM_PARAMS):
             @parameter
             for c in range(TILE):
-                out_ptr[UInt(p) * UInt(n * num_cols) + UInt(col_start + c) * UInt(n) + UInt(i0)] = grad_sums0[p * TILE + c]
+                out_ptr[Int(p) * Int(n * num_cols) + Int(col_start + c) * Int(n) + Int(i0)] = grad_sums0[p * TILE + c]
     if valid1:
         @parameter
         for p in range(NUM_PARAMS):
             @parameter
             for c in range(TILE):
-                out_ptr[UInt(p) * UInt(n * num_cols) + UInt(col_start + c) * UInt(n) + UInt(i1)] = grad_sums1[p * TILE + c]
+                out_ptr[Int(p) * Int(n * num_cols) + Int(col_start + c) * Int(n) + Int(i1)] = grad_sums1[p * TILE + c]
     if valid2:
         @parameter
         for p in range(NUM_PARAMS):
             @parameter
             for c in range(TILE):
-                out_ptr[UInt(p) * UInt(n * num_cols) + UInt(col_start + c) * UInt(n) + UInt(i2)] = grad_sums2[p * TILE + c]
+                out_ptr[Int(p) * Int(n * num_cols) + Int(col_start + c) * Int(n) + Int(i2)] = grad_sums2[p * TILE + c]
     if valid3:
         @parameter
         for p in range(NUM_PARAMS):
             @parameter
             for c in range(TILE):
-                out_ptr[UInt(p) * UInt(n * num_cols) + UInt(col_start + c) * UInt(n) + UInt(i3)] = grad_sums3[p * TILE + c]
+                out_ptr[Int(p) * Int(n * num_cols) + Int(col_start + c) * Int(n) + Int(i3)] = grad_sums3[p * TILE + c]

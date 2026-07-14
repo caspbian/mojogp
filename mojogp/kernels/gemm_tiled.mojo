@@ -6,18 +6,18 @@ The key optimization: load K tiles into shared memory once and reuse across all 
 Expected speedup: 3-5x for batched operations (num_cols >= 4)
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.sync import barrier
-from gpu.memory import AddressSpace
-from memory import UnsafePointer, stack_allocation
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.sync import barrier
+from std.gpu.memory import AddressSpace
+from std.memory import UnsafePointer, stack_allocation
 
 
 # =============================================================================
 # Tiled GEMM Kernel
 # =============================================================================
 
-fn kernel_gemm_tiled[TILE_M: Int, TILE_K: Int, MAX_COLS: Int](
+def kernel_gemm_tiled[TILE_M: Int, TILE_K: Int, MAX_COLS: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -85,7 +85,7 @@ fn kernel_gemm_tiled[TILE_M: Int, TILE_K: Int, MAX_COLS: Int](
         var k_col = k_start + ty
         
         if k_row < n and k_col < n:
-            K_shared[tx * TILE_K + ty] = K_ptr[UInt(k_row) * UInt(n) + UInt(k_col)]
+            K_shared[tx * TILE_K + ty] = K_ptr[Int(k_row) * Int(n) + Int(k_col)]
         else:
             K_shared[tx * TILE_K + ty] = Float32(0.0)
         
@@ -95,7 +95,7 @@ fn kernel_gemm_tiled[TILE_M: Int, TILE_K: Int, MAX_COLS: Int](
             var v_row = k_start + tx
             if v_row < n:
                 for c in range(num_cols):
-                    V_shared[tx * MAX_COLS + c] = V_ptr[UInt(c) * UInt(n) + UInt(v_row)]
+                    V_shared[tx * MAX_COLS + c] = V_ptr[Int(c) * Int(n) + Int(v_row)]
             else:
                 for c in range(num_cols):
                     V_shared[tx * MAX_COLS + c] = Float32(0.0)
@@ -117,14 +117,14 @@ fn kernel_gemm_tiled[TILE_M: Int, TILE_K: Int, MAX_COLS: Int](
     
     if row < n:
         for c in range(num_cols):
-            out_ptr[UInt(c) * UInt(n) + UInt(row)] = acc[c]
+            out_ptr[Int(c) * Int(n) + Int(row)] = acc[c]
 
 
 # =============================================================================
 # Host Function
 # =============================================================================
 
-fn gemm_tiled(
+def gemm_tiled(
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],

@@ -9,9 +9,9 @@ Types and utility functions are defined in training_types.mojo and training_util
 and re-exported here for backward compatibility.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt
 
 # Re-export types from training_types for backward compatibility
 from .training_types import (
@@ -52,7 +52,7 @@ from .composite_provider import CompositeProvider, MaterializedCompositeProvider
 # compute_lanczos_root_composite import removed — Lanczos root deferred to prediction time
 from .utils import softplus, inv_softplus, softplus_derivative
 from .cg_solver import kernel_subtract_scalar
-from gpu.profiler import ProfileBlock
+from .profiler_compat import ProfileBlock
 from .constants import (
     PROFILING,
     KERNEL_TYPE_PERIODIC,
@@ -62,7 +62,7 @@ from .constants import (
 )
 
 
-fn train_gp_with_method(
+def train_gp_with_method(
     ctx: DeviceContext,
     x_host: HostBuffer[float_dtype],
     y_host: HostBuffer[float_dtype],
@@ -757,7 +757,7 @@ fn train_gp_with_method(
 # ARD Training Function
 # =============================================================================
 
-fn train_gp_ard(
+def train_gp_ard(
     ctx: DeviceContext,
     x_host: HostBuffer[float_dtype],
     y_host: HostBuffer[float_dtype],
@@ -854,7 +854,7 @@ fn train_gp_ard(
         )
 
 
-fn _train_gp_ard_materialized(
+def _train_gp_ard_materialized(
     ctx: DeviceContext,
     x_host: HostBuffer[float_dtype],
     y_host: HostBuffer[float_dtype],
@@ -1260,7 +1260,7 @@ fn _train_gp_ard_materialized(
     )
 
 
-fn _train_gp_ard_matrix_free(
+def _train_gp_ard_matrix_free(
     ctx: DeviceContext,
     x_host: HostBuffer[float_dtype],
     y_host: HostBuffer[float_dtype],
@@ -1661,7 +1661,7 @@ fn _train_gp_ard_matrix_free(
 # Generic Provider-Based Training Loop
 # =============================================================================
 
-fn train_with_provider[P: GradientProvider](
+def train_with_provider[P: GradientProvider](
     mut provider: P,
     ctx: DeviceContext,
     y_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1951,7 +1951,7 @@ fn train_with_provider[P: GradientProvider](
 # Composite Kernel Training (Generic N parameters)
 # =============================================================================
 
-fn train_gp_composite[DIM: Int, K: ComposableKernel](
+def train_gp_composite[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     y_host_ptr: UnsafePointer[Float32, MutAnyOrigin],

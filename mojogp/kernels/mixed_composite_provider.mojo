@@ -12,8 +12,8 @@ The parameter layout for gradient_matvec is:
   (noise gradient is appended by bbmm_unified, not part of num_gradient_params)
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
 
 from .composable_kernel import ComposableKernel
 from .categorical_state import CategoricalCorrelationState
@@ -67,7 +67,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
     var all_grad_corr_device: DeviceBuffer[float_dtype]    # batch gradient corr GPU buffer
     var cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin]  # external, caller must keep alive
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],     # [n, DIM] on host
@@ -91,15 +91,15 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         self.noise = noise
         
         # Copy X to device
-        var x_host = ctx.enqueue_create_host_buffer[float_dtype](n * DIM)
-        for i in range(n * DIM):
+        var x_host = ctx.enqueue_create_host_buffer[float_dtype](n * Self.DIM)
+        for i in range(n * Self.DIM):
             x_host[i] = x_host_ptr[i]
-        self._x_device = ctx.enqueue_create_buffer[float_dtype](n * DIM)
+        self._x_device = ctx.enqueue_create_buffer[float_dtype](n * Self.DIM)
         ctx.enqueue_copy(dst_buf=self._x_device, src_buf=x_host)
         self.x_ptr = self._x_device.unsafe_ptr()
         
         # Copy params to device
-        var num_params = K.num_params()
+        var num_params = Self.K.num_params()
         var params_host = ctx.enqueue_create_host_buffer[float_dtype](num_params)
         for i in range(num_params):
             params_host[i] = params_host_ptr[i]
@@ -123,13 +123,13 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         self.all_grad_corr_host = HostBuffer[float_dtype](ctx, batch_size)
         self.all_grad_corr_device = ctx.enqueue_create_buffer[float_dtype](batch_size)
         
-        self.cat_params_ptr = UnsafePointer[Float32, MutAnyOrigin]()
+        self.cat_params_ptr = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
     
     # =========================================================================
     # GradientProvider trait implementation
     # =========================================================================
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -141,7 +141,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         
         if num_cols == _MULTICOL_NCOLS:
             self.ctx.enqueue_function[
-                composite_mixed_forward_matvec_multicol[DIM, _MULTICOL_NCOLS, K, IS_PRODUCT]
+                composite_mixed_forward_matvec_multicol[Self.DIM, _MULTICOL_NCOLS, Self.K, Self.IS_PRODUCT]
             ](
                 out_ptr, self.x_ptr, v_ptr, self.params_ptr,
                 self.cat_state.get_c_device_ptr(),
@@ -151,11 +151,11 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
                 self.cat_state.get_levels_device_ptr(),
                 self.noise,
                 grid_dim=num_blocks, block_dim=BLOCK_SIZE,
-                shared_mem_bytes=BLOCK_SIZE * (DIM + _MULTICOL_NCOLS) * 4,
+                shared_mem_bytes=BLOCK_SIZE * (Self.DIM + _MULTICOL_NCOLS) * 4,
             )
         elif num_cols == _MULTICOL_NCOLS_6:
             self.ctx.enqueue_function[
-                composite_mixed_forward_matvec_multicol[DIM, _MULTICOL_NCOLS_6, K, IS_PRODUCT]
+                composite_mixed_forward_matvec_multicol[Self.DIM, _MULTICOL_NCOLS_6, Self.K, Self.IS_PRODUCT]
             ](
                 out_ptr, self.x_ptr, v_ptr, self.params_ptr,
                 self.cat_state.get_c_device_ptr(),
@@ -165,10 +165,10 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
                 self.cat_state.get_levels_device_ptr(),
                 self.noise,
                 grid_dim=num_blocks, block_dim=BLOCK_SIZE,
-                shared_mem_bytes=BLOCK_SIZE * (DIM + _MULTICOL_NCOLS_6) * 4,
+                shared_mem_bytes=BLOCK_SIZE * (Self.DIM + _MULTICOL_NCOLS_6) * 4,
             )
         else:
-            self.ctx.enqueue_function[composite_mixed_forward_matvec_8x[DIM, K, IS_PRODUCT]](
+            self.ctx.enqueue_function[composite_mixed_forward_matvec_8x[Self.DIM, Self.K, Self.IS_PRODUCT]](
                 out_ptr, self.x_ptr, v_ptr, self.params_ptr,
                 self.cat_state.get_c_device_ptr(),
                 self.n, num_cols, self.cat_state.get_num_cat_vars(),
@@ -180,7 +180,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
             )
         self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -194,7 +194,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
           [0 .. K.num_params()-1] -> continuous composite gradient
           [K.num_params() .. ] -> categorical gradient
         """
-        var num_cont_params = K.num_params()
+        var num_cont_params = Self.K.num_params()
         
         if param_index < num_cont_params:
             # Continuous composite kernel gradient
@@ -207,24 +207,24 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         if sync:
             self.ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Total gradient params = composite params + categorical params."""
-        return K.num_params() + self.cat_state.get_total_cat_params()
+        return Self.K.num_params() + self.cat_state.get_total_cat_params()
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.n
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Default diagonal value. Real diagonal comes from extract_diagonal."""
         return Float32(1.0)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -236,22 +236,22 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         alias BLOCK_SIZE = 256
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_extract_diagonal[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_extract_diagonal[Self.DIM, Self.K, Self.IS_PRODUCT]](
             diag_ptr, self.x_ptr, self.params_ptr, self.n,
             grid_dim=num_blocks, block_dim=BLOCK_SIZE,
         )
         self.ctx.synchronize()
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.x_ptr
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Fused gradient is supported when we have categorical params within limit."""
         alias MAX_FUSED_CAT_PARAMS = 25
         var total_cat = self.cat_state.get_total_cat_params()
         return total_cat > 0 and total_cat <= MAX_FUSED_CAT_PARAMS
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -271,12 +271,12 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         """
         var n = self.n
         var total_params = self.num_gradient_params()
-        var num_cont = K.num_params()
+        var num_cont = Self.K.num_params()
         var total_cat = self.cat_state.get_total_cat_params()
         
         # Part 1: Continuous gradient params — per-param path
         for p in range(num_cont):
-            var out_p = out_ptr.offset(p * n * num_cols)
+            var out_p = ((out_ptr) + (p * n * num_cols))
             self._gradient_matvec_continuous(out_p, v_ptr, num_cols, p)
         
         # Part 2: Categorical gradient params — batch correlation + per-param matvec
@@ -297,15 +297,13 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
             var num_blocks = (n + BLOCK_SIZE - 1) // BLOCK_SIZE
             
             for cp in range(total_cat):
-                var out_p = out_ptr.offset((num_cont + cp) * n * num_cols)
+                var out_p = ((out_ptr) + ((num_cont + cp)) * n * num_cols)
                 
                 # Use the pre-computed gradient correlation slice for this param
-                var grad_corr_slice_ptr = self.all_grad_corr_device.unsafe_ptr().offset(
-                    cp * corr_stride
-                )
+                var grad_corr_slice_ptr = self.all_grad_corr_device.unsafe_ptr() + (cp * corr_stride)
                 
                 self.ctx.enqueue_function[
-                    composite_mixed_gradient_cat_matvec_4x[DIM, K, IS_PRODUCT]
+                    composite_mixed_gradient_cat_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]
                 ](
                     out_p, self.x_ptr, v_ptr, self.params_ptr,
                     self.cat_state.get_c_device_ptr(),
@@ -317,10 +315,10 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
                 )
             self.ctx.synchronize()
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -333,7 +331,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
     # Internal gradient methods
     # =========================================================================
     
-    fn _gradient_matvec_continuous(
+    def _gradient_matvec_continuous(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -344,7 +342,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         alias BLOCK_SIZE = 256
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_gradient_cont_matvec_4x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_gradient_cont_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, v_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(),
             self.n, num_cols, self.cat_state.get_num_cat_vars(),
@@ -356,7 +354,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         )
         self.ctx.synchronize()
     
-    fn _gradient_matvec_categorical(
+    def _gradient_matvec_categorical(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -383,7 +381,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         alias BLOCK_SIZE = 256
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_gradient_cat_matvec_4x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_gradient_cat_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, v_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(),
             self.n, num_cols, self.cat_state.get_num_cat_vars(),
@@ -398,7 +396,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
     # Cross-kernel methods (for prediction)
     # =========================================================================
     
-    fn cross_matvec(
+    def cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -410,7 +408,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         alias BLOCK_SIZE = 256
         var num_blocks = (n_test + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_cross_matvec_8x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_cross_matvec_8x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, x_test_ptr, self.x_ptr, v_ptr, self.params_ptr,
             c_test_ptr, self.cat_state.get_c_device_ptr(),
             n_test, self.n, self.cat_state.get_num_cat_vars(),
@@ -421,7 +419,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         )
         self.ctx.synchronize()
     
-    fn cross_covariance(
+    def cross_covariance(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -436,7 +434,7 @@ struct MixedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PRODUCT: Bool = 
         var grid_x = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         var grid_y = (n_test + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_cross_covariance_fused[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_cross_covariance_fused[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, x_test_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(), c_test_ptr,
             self.n, n_test, self.cat_state.get_num_cat_vars(),
@@ -479,7 +477,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
     var all_grad_corr_device: DeviceBuffer[float_dtype]    # batch gradient corr GPU buffer
     var cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -497,15 +495,15 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         self.noise = noise
         
         # Copy X to device
-        var x_host = ctx.enqueue_create_host_buffer[float_dtype](n * DIM)
-        for i in range(n * DIM):
+        var x_host = ctx.enqueue_create_host_buffer[float_dtype](n * Self.DIM)
+        for i in range(n * Self.DIM):
             x_host[i] = x_host_ptr[i]
-        self._x_device = ctx.enqueue_create_buffer[float_dtype](n * DIM)
+        self._x_device = ctx.enqueue_create_buffer[float_dtype](n * Self.DIM)
         ctx.enqueue_copy(dst_buf=self._x_device, src_buf=x_host)
         self.x_ptr = self._x_device.unsafe_ptr()
         
         # Copy params to device
-        var num_params = K.num_params()
+        var num_params = Self.K.num_params()
         var params_host = ctx.enqueue_create_host_buffer[float_dtype](num_params)
         for i in range(num_params):
             params_host[i] = params_host_ptr[i]
@@ -533,18 +531,18 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         self.all_grad_corr_host = HostBuffer[float_dtype](ctx, batch_size)
         self.all_grad_corr_device = ctx.enqueue_create_buffer[float_dtype](batch_size)
         
-        self.cat_params_ptr = UnsafePointer[Float32, MutAnyOrigin]()
+        self.cat_params_ptr = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
         
         # Materialize K_mixed
         self._materialize()
     
-    fn _materialize(self) raises:
+    def _materialize(self) raises:
         """Materialize the full K_mixed = K_cont * K_cat matrix."""
         alias BLOCK_SIZE = 16
         var grid_x = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         var grid_y = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_materialize[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_materialize[Self.DIM, Self.K, Self.IS_PRODUCT]](
             self.K_ptr, self.x_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(),
             self.n, self.cat_state.get_num_cat_vars(),
@@ -559,7 +557,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
     # GradientProvider trait implementation
     # =========================================================================
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -569,7 +567,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         gemm_matvec(self.ctx, out_ptr, self.K_ptr, v_ptr, self.n, num_cols)
         add_noise_diagonal(self.ctx, out_ptr, v_ptr, self.n, num_cols, self.noise)
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -582,7 +580,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         Both continuous and categorical gradients use matrix-free GPU kernels
         (we don't materialize gradient matrices to save memory).
         """
-        var num_cont_params = K.num_params()
+        var num_cont_params = Self.K.num_params()
         
         if param_index < num_cont_params:
             self._gradient_matvec_continuous(out_ptr, v_ptr, num_cols, param_index)
@@ -593,22 +591,22 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         if sync:
             self.ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
-        return K.num_params() + self.cat_state.get_total_cat_params()
+    def num_gradient_params(self) -> Int:
+        return Self.K.num_params() + self.cat_state.get_total_cat_params()
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.n
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         return Float32(1.0)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -617,22 +615,22 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
         # Since K_mixed is materialized, extract from it directly
-        self.ctx.enqueue_function[composite_mixed_extract_diagonal[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_extract_diagonal[Self.DIM, Self.K, Self.IS_PRODUCT]](
             diag_ptr, self.x_ptr, self.params_ptr, self.n,
             grid_dim=num_blocks, block_dim=BLOCK_SIZE,
         )
         self.ctx.synchronize()
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.x_ptr
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Fused gradient is supported when we have categorical params within limit."""
         alias MAX_FUSED_CAT_PARAMS = 25
         var total_cat = self.cat_state.get_total_cat_params()
         return total_cat > 0 and total_cat <= MAX_FUSED_CAT_PARAMS
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -645,12 +643,12 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
           Part 2: Categorical params — batch correlations + per-param matvec
         """
         var n = self.n
-        var num_cont = K.num_params()
+        var num_cont = Self.K.num_params()
         var total_cat = self.cat_state.get_total_cat_params()
         
         # Part 1: Continuous gradient params — per-param path
         for p in range(num_cont):
-            var out_p = out_ptr.offset(p * n * num_cols)
+            var out_p = ((out_ptr) + (p * n * num_cols))
             self._gradient_matvec_continuous(out_p, v_ptr, num_cols, p)
         
         # Part 2: Categorical gradient params — batch correlation + per-param matvec
@@ -668,13 +666,11 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
             var num_blocks = (n + BLOCK_SIZE - 1) // BLOCK_SIZE
             
             for cp in range(total_cat):
-                var out_p = out_ptr.offset((num_cont + cp) * n * num_cols)
-                var grad_corr_slice_ptr = self.all_grad_corr_device.unsafe_ptr().offset(
-                    cp * corr_stride
-                )
+                var out_p = ((out_ptr) + ((num_cont + cp)) * n * num_cols)
+                var grad_corr_slice_ptr = self.all_grad_corr_device.unsafe_ptr() + (cp * corr_stride)
                 
                 self.ctx.enqueue_function[
-                    composite_mixed_gradient_cat_matvec_4x[DIM, K, IS_PRODUCT]
+                    composite_mixed_gradient_cat_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]
                 ](
                     out_p, self.x_ptr, v_ptr, self.params_ptr,
                     self.cat_state.get_c_device_ptr(),
@@ -686,10 +682,10 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
                 )
             self.ctx.synchronize()
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -702,7 +698,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
     # Internal gradient methods (same as matrix-free, using GPU kernels)
     # =========================================================================
     
-    fn _gradient_matvec_continuous(
+    def _gradient_matvec_continuous(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -712,7 +708,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         alias BLOCK_SIZE = 256
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_gradient_cont_matvec_4x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_gradient_cont_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, v_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(),
             self.n, num_cols, self.cat_state.get_num_cat_vars(),
@@ -724,7 +720,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         )
         self.ctx.synchronize()
     
-    fn _gradient_matvec_categorical(
+    def _gradient_matvec_categorical(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -741,7 +737,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         alias BLOCK_SIZE = 256
         var num_blocks = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_gradient_cat_matvec_4x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_gradient_cat_matvec_4x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, v_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(),
             self.n, num_cols, self.cat_state.get_num_cat_vars(),
@@ -756,9 +752,9 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
     # Parameter update methods
     # =========================================================================
     
-    fn update_params(mut self, params_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
+    def update_params(mut self, params_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
         """Update composite kernel parameters and re-materialize K_mixed."""
-        var num_params = K.num_params()
+        var num_params = Self.K.num_params()
         var params_host = self.ctx.enqueue_create_host_buffer[float_dtype](num_params)
         for i in range(num_params):
             params_host[i] = params_host_ptr[i]
@@ -769,10 +765,10 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         # Re-materialize
         self._materialize()
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         self.noise = noise
     
-    fn update_categorical_params(
+    def update_categorical_params(
         mut self,
         cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -782,7 +778,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         # Re-materialize since K_cat changed
         self._materialize()
     
-    fn set_cat_params_ptr(
+    def set_cat_params_ptr(
         mut self,
         ptr: UnsafePointer[Float32, MutAnyOrigin],
     ):
@@ -792,7 +788,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
     # Prediction methods
     # =========================================================================
     
-    fn cross_matvec(
+    def cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -803,7 +799,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         alias BLOCK_SIZE = 256
         var num_blocks = (n_test + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_cross_matvec_8x[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_cross_matvec_8x[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, x_test_ptr, self.x_ptr, v_ptr, self.params_ptr,
             c_test_ptr, self.cat_state.get_c_device_ptr(),
             n_test, self.n, self.cat_state.get_num_cat_vars(),
@@ -814,7 +810,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         )
         self.ctx.synchronize()
     
-    fn cross_covariance(
+    def cross_covariance(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -825,7 +821,7 @@ struct MixedMaterializedCompositeProvider[DIM: Int, K: ComposableKernel, IS_PROD
         var grid_x = (self.n + BLOCK_SIZE - 1) // BLOCK_SIZE
         var grid_y = (n_test + BLOCK_SIZE - 1) // BLOCK_SIZE
         
-        self.ctx.enqueue_function[composite_mixed_cross_covariance_fused[DIM, K, IS_PRODUCT]](
+        self.ctx.enqueue_function[composite_mixed_cross_covariance_fused[Self.DIM, Self.K, Self.IS_PRODUCT]](
             out_ptr, self.x_ptr, x_test_ptr, self.params_ptr,
             self.cat_state.get_c_device_ptr(), c_test_ptr,
             self.n, n_test, self.cat_state.get_num_cat_vars(),

@@ -20,10 +20,12 @@ def test_compile_kernel_from_source_uses_target_specific_cache_dirs(
     monkeypatch.setenv("MOJOGP_JIT_CACHE_DIR", str(tmp_path / "jit_cache"))
     monkeypatch.setattr(compiler, "_find_mojo_binary_and_env", lambda: ("mojo", {}))
 
-    def _fake_run(cmd, capture_output, text, timeout, env=None):
+    def _fake_run(cmd, capture_output, text, timeout, env=None, check=False):
         _ = env
-        output_path = Path(cmd[cmd.index("-o") + 1])
-        output_path.write_text("fake-so", encoding="utf-8")
+        _ = check
+        if "-o" in cmd:
+            output_path = Path(cmd[cmd.index("-o") + 1])
+            output_path.write_text("fake-so", encoding="utf-8")
         return _CompletedProcess()
 
     monkeypatch.setattr(compiler.subprocess, "run", _fake_run)
@@ -51,10 +53,12 @@ def test_compile_kernel_from_source_uses_env_target_in_cache_dir(monkeypatch, tm
     monkeypatch.setenv("MOJOGP_JIT_CACHE_DIR", str(tmp_path / "jit_cache"))
     monkeypatch.setattr(compiler, "_find_mojo_binary_and_env", lambda: ("mojo", {}))
 
-    def _fake_run(cmd, capture_output, text, timeout, env=None):
+    def _fake_run(cmd, capture_output, text, timeout, env=None, check=False):
         _ = env
-        output_path = Path(cmd[cmd.index("-o") + 1])
-        output_path.write_text("fake-so", encoding="utf-8")
+        _ = check
+        if "-o" in cmd:
+            output_path = Path(cmd[cmd.index("-o") + 1])
+            output_path.write_text("fake-so", encoding="utf-8")
         return _CompletedProcess()
 
     monkeypatch.setattr(compiler.subprocess, "run", _fake_run)

@@ -28,10 +28,10 @@ Generalized Design:
 - gradient_matvec() delegates to base for param_index < base_params, handles outputscale last
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import ceildiv
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import ceildiv
 
 from .constants import float_dtype
 from .gradient_provider import GradientProvider
@@ -42,7 +42,7 @@ from .kronecker_gpu_kernels import kernel_reshuffle_to_flat, kernel_kronecker_co
 # GPU Kernels for Kronecker Direct Operations
 # =============================================================================
 
-fn kernel_kronecker_combine(
+def kernel_kronecker_combine(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_ptrs: UnsafePointer[UnsafePointer[Float32, MutAnyOrigin], MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -64,7 +64,7 @@ fn kernel_kronecker_combine(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total = n * num_tasks
     
-    if idx >= UInt(total):
+    if idx >= Int(total):
         return
     
     var i = Int(idx) % n       # data point index
@@ -84,7 +84,7 @@ fn kernel_kronecker_combine(
     out_ptr[out_idx] = val
 
 
-fn kernel_kronecker_combine_simple(
+def kernel_kronecker_combine_simple(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_buf_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n * T] contiguous: kx_v for task 0, 1, ...
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -105,7 +105,7 @@ fn kernel_kronecker_combine_simple(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var i = Int(idx) % n       # data point index
@@ -125,7 +125,7 @@ fn kernel_kronecker_combine_simple(
     out_ptr[out_idx] = val
 
 
-fn kernel_kronecker_combine_no_noise(
+def kernel_kronecker_combine_no_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_buf_ptr: UnsafePointer[Float32, MutAnyOrigin],
     B_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -143,7 +143,7 @@ fn kernel_kronecker_combine_no_noise(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var i = Int(idx) % n
@@ -158,7 +158,7 @@ fn kernel_kronecker_combine_no_noise(
     out_ptr[out_idx] = val
 
 
-fn kernel_extract_task_block(
+def kernel_extract_task_block(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -172,14 +172,14 @@ fn kernel_extract_task_block(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     var src_idx = col * nT + task * n + Int(idx)
     out_ptr[idx] = v_ptr[src_idx]
 
 
-fn kernel_extract_diagonal_kronecker(
+def kernel_extract_diagonal_kronecker(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     base_diag: Float32,
     B_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -195,7 +195,7 @@ fn kernel_extract_diagonal_kronecker(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var i = Int(idx) % n
@@ -207,7 +207,7 @@ fn kernel_extract_diagonal_kronecker(
 # KroneckerDirectProvider Struct
 # =============================================================================
 
-struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
+struct KroneckerDirectProvider[T: GradientProvider & Movable & ImplicitlyDeletable](GradientProvider, Movable, ImplicitlyDeletable):
     """GradientProvider for direct Kronecker CG on the full nT-dimensional system.
     
     Wraps a base single-output GradientProvider and computes:
@@ -239,7 +239,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         ctx: GPU device context
         temp_kx_v: Workspace [n * T] for K_X @ v_t results
     """
-    var base_provider: T
+    var base_provider: Self.T
     var B_host: HostBuffer[float_dtype]
     var B_device: DeviceBuffer[float_dtype]
     var noise_host: HostBuffer[float_dtype]
@@ -250,9 +250,9 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
     var ctx: DeviceContext
     var temp_kx_v: DeviceBuffer[float_dtype]     # [n * T] workspace for K_X @ v_t results
     
-    fn __init__(
+    def __init__(
         out self,
-        owned base_provider: T,
+        var base_provider: Self.T,
         ctx: DeviceContext,
         num_tasks: Int,
         outputscale: Float32,
@@ -293,8 +293,23 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         self.temp_kx_v = ctx.enqueue_create_buffer[float_dtype](self.n_data * num_tasks)
         
         ctx.synchronize()
+
+    def __init__(out self, *, deinit move: Self):
+        self.base_provider = move.base_provider^
+        self.B_host = move.B_host^
+        self.B_device = move.B_device^
+        self.noise_host = move.noise_host^
+        self.noise_device = move.noise_device^
+        self.n_data = move.n_data
+        self.num_tasks = move.num_tasks
+        self.outputscale = move.outputscale
+        self.ctx = move.ctx^
+        self.temp_kx_v = move.temp_kx_v^
+
+    def __del__(deinit self):
+        _ = self.base_provider^
     
-    fn _compute_kx_v_all_tasks(
+    def _compute_kx_v_all_tasks(
         self,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
         col: Int,
@@ -323,7 +338,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         # Point directly into the column's task-blocked data: v[col*nT .. col*nT + nT]
         # Layout: [task0: n | task1: n | ... | taskT-1: n]
         # This matches column-major [n × T] with col=task, row=data_point
-        var v_col_ptr = v_ptr.offset(col * nT)
+        var v_col_ptr = ((v_ptr) + (col * nT))
         
         # Single batched call with num_cols=T instead of T calls with num_cols=1
         if use_gradient:
@@ -335,7 +350,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
                 self.temp_kx_v.unsafe_ptr(), v_col_ptr, self.num_tasks
             )
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -384,7 +399,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         _ = v_flat
         _ = kx_flat
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -493,22 +508,22 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
             _ = zero_noise2
             _ = zero_noise_dev2
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Return base_provider.num_gradient_params() + 1 (for outputscale).
         
         B and noise gradients are computed separately externally.
         """
         return self.base_provider.num_gradient_params() + 1
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return nT (full system dimension)."""
         return self.n_data * self.num_tasks
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return GPU device context."""
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return a representative noise value.
         
         For the Kronecker system, noise varies by task. This returns the
@@ -520,7 +535,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
                 min_noise = self.noise_host.unsafe_ptr()[t]
         return min_noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return max diagonal value (for preconditioner construction)."""
         var max_val = Float32(0.0)
         for s in range(self.num_tasks):
@@ -529,7 +544,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
                 max_val = diag_s
         return max_val
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -553,15 +568,15 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data on device."""
         return self.base_provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Kronecker direct provider doesn't support all-param fused gradients (ARD)."""
         return False
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -570,7 +585,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         """Not supported."""
         raise Error("fused_gradient_matvec not supported for KroneckerDirectProvider")
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         """Delegate to base provider — if base supports fused ls+os, so do we.
         
         This enables the BBMM to compute ls and os gradient matvecs in a single
@@ -578,7 +593,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         """
         return self.base_provider.supports_fused_ls_os()
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -620,7 +635,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         for c in range(num_cols):
             self.ctx.enqueue_function[kernel_kronecker_combine_no_noise](
                 ls_out_ptr,
-                temp_ls_kx_v.unsafe_ptr().offset(c * n),
+                ((temp_ls_kx_v.unsafe_ptr()) + (c * n)),
                 self.B_device.unsafe_ptr(),
                 self.outputscale,
                 n, self.num_tasks, nT, c,
@@ -628,7 +643,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
             )
             self.ctx.enqueue_function[kernel_kronecker_combine_no_noise](
                 os_out_ptr,
-                temp_os_kx_v.unsafe_ptr().offset(c * n),
+                ((temp_os_kx_v.unsafe_ptr()) + (c * n)),
                 self.B_device.unsafe_ptr(),
                 Float32(1.0),
                 n, self.num_tasks, nT, c,
@@ -638,11 +653,11 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         _ = temp_ls_kx_v  # keepalive
         _ = temp_os_kx_v  # keepalive
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         """Delegate to base provider for 3-param (Periodic/RQ) fusion."""
         return self.base_provider.supports_fused_3param()
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -677,19 +692,19 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         var num_blocks = (nT + BLOCK - 1) // BLOCK
         for c in range(num_cols):
             self.ctx.enqueue_function[kernel_kronecker_combine_no_noise](
-                ls_out_ptr, temp_ls_kx_v.unsafe_ptr().offset(c * n),
+                ls_out_ptr, ((temp_ls_kx_v.unsafe_ptr()) + (c * n)),
                 self.B_device.unsafe_ptr(), self.outputscale,
                 n, self.num_tasks, nT, c,
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
             )
             self.ctx.enqueue_function[kernel_kronecker_combine_no_noise](
-                p1_out_ptr, temp_p1_kx_v.unsafe_ptr().offset(c * n),
+                p1_out_ptr, ((temp_p1_kx_v.unsafe_ptr()) + (c * n)),
                 self.B_device.unsafe_ptr(), self.outputscale,
                 n, self.num_tasks, nT, c,
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
             )
             self.ctx.enqueue_function[kernel_kronecker_combine_no_noise](
-                os_out_ptr, temp_os_kx_v.unsafe_ptr().offset(c * n),
+                os_out_ptr, ((temp_os_kx_v.unsafe_ptr()) + (c * n)),
                 self.B_device.unsafe_ptr(), Float32(1.0),
                 n, self.num_tasks, nT, c,
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
@@ -703,7 +718,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
     # Update methods for training loop
     # =========================================================================
     
-    fn update_B(mut self, B_host: HostBuffer[float_dtype]) raises:
+    def update_B(mut self, B_host: HostBuffer[float_dtype]) raises:
         """Update task covariance B matrix.
         
         Args:
@@ -714,7 +729,7 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         self.B_device.enqueue_copy_from(self.B_host)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise_host: HostBuffer[float_dtype]) raises:
+    def update_noise(mut self, noise_host: HostBuffer[float_dtype]) raises:
         """Update per-task noise.
         
         Args:
@@ -725,6 +740,6 @@ struct KroneckerDirectProvider[T: GradientProvider & Movable](GradientProvider):
         self.noise_device.enqueue_copy_from(self.noise_host)
         self.ctx.synchronize()
     
-    fn update_outputscale(mut self, outputscale: Float32):
+    def update_outputscale(mut self, outputscale: Float32):
         """Update global output scale."""
         self.outputscale = outputscale

@@ -9,10 +9,10 @@ iterations and causes divergence at low noise levels. The vendor BLAS with
 use_tf32=False provides full float32 precision and is actually faster on most GPUs.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from buffer import NDBuffer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from .layout_tensor_compat import make_f32_2d_tensor
 from linalg.matmul.vendor.blas import matmul as blas_matmul
 
 
@@ -25,7 +25,7 @@ alias MIN_SIZE_FOR_MAX = 200
 
 # Runtime control for MAX matmul using environment variable
 # Set MOJOGP_USE_MAX_MATMUL=0 to disable MAX matmul (defaults to enabled)
-fn get_use_max_matmul() -> Bool:
+def get_use_max_matmul() -> Bool:
     """Get whether MAX matmul is enabled (checks environment variable)."""
     try:
         from os import getenv
@@ -35,7 +35,7 @@ fn get_use_max_matmul() -> Bool:
         return True  # Default to enabled if env var check fails
 
 
-fn set_use_max_matmul(enable: Bool):
+def set_use_max_matmul(enable: Bool):
     """Set whether to use MAX matmul (True) or naive GEMM (False).
     
     Note: This sets the MOJOGP_USE_MAX_MATMUL environment variable.
@@ -51,7 +51,7 @@ fn set_use_max_matmul(enable: Bool):
 # GEMM Kernels
 # =============================================================================
 
-fn kernel_gemm_matvec(
+def kernel_gemm_matvec(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × num_cols output (column-major)
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],    # n × n kernel matrix (row-major)
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],    # n × num_cols input (column-major)
@@ -76,7 +76,7 @@ fn kernel_gemm_matvec(
     var i = block_idx.x * block_dim.x + thread_idx.x  # row in output
     var col = block_idx.y * block_dim.y + thread_idx.y  # column in output
     
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
     
     # Compute out[i, col] = sum_j K[i, j] * v[j, col]
@@ -84,13 +84,13 @@ fn kernel_gemm_matvec(
     for j in range(n):
         # K[i, j] in row-major: K_ptr[i * n + j]
         # v[j, col] in column-major: v_ptr[col * n + j]
-        sum_val += K_ptr[UInt(i) * UInt(n) + UInt(j)] * v_ptr[UInt(col) * UInt(n) + UInt(j)]
+        sum_val += K_ptr[Int(i) * Int(n) + Int(j)] * v_ptr[Int(col) * Int(n) + Int(j)]
     
     # out[i, col] in column-major: out_ptr[col * n + i]
-    out_ptr[UInt(col) * UInt(n) + UInt(i)] = sum_val
+    out_ptr[Int(col) * Int(n) + Int(i)] = sum_val
 
 
-fn kernel_add_noise_diagonal(
+def kernel_add_noise_diagonal(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -112,10 +112,10 @@ fn kernel_add_noise_diagonal(
     var i = block_idx.x * block_dim.x + thread_idx.x  # row
     var col = block_idx.y * block_dim.y + thread_idx.y  # column
     
-    if i >= UInt(n) or col >= UInt(num_cols):
+    if i >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(i)
+    var idx = Int(col) * Int(n) + Int(i)
     out_ptr[idx] += noise * v_ptr[idx]
 
 
@@ -123,7 +123,7 @@ fn kernel_add_noise_diagonal(
 # Host Functions
 # =============================================================================
 
-fn gemm_matvec_naive(
+def gemm_matvec_naive(
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × num_cols output
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],    # n × n kernel matrix
@@ -157,7 +157,7 @@ fn gemm_matvec_naive(
     )
 
 
-fn gemm_matvec_blas(
+def gemm_matvec_blas(
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × num_cols output
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],    # n × n kernel matrix
@@ -190,9 +190,9 @@ fn gemm_matvec_blas(
     """
     # Create NDBuffers with runtime dimensions
     # Reinterpret column-major [n, num_cols] as row-major [num_cols, n]
-    var v_ndbuf = NDBuffer[DType.float32, 2](v_ptr, (num_cols, n))
-    var K_ndbuf = NDBuffer[DType.float32, 2](K_ptr, (n, n))
-    var out_ndbuf = NDBuffer[DType.float32, 2](out_ptr, (num_cols, n))
+    var v_ndbuf = make_f32_2d_tensor(v_ptr, num_cols, n)
+    var K_ndbuf = make_f32_2d_tensor(K_ptr, n, n)
+    var out_ndbuf = make_f32_2d_tensor(out_ptr, num_cols, n)
     
     # Call vendor BLAS matmul with full float32 precision (no TF32 tensor cores)
     # This fixes CG divergence at low noise caused by TF32 precision loss
@@ -202,7 +202,7 @@ fn gemm_matvec_blas(
     )
 
 
-fn gemm_matvec(
+def gemm_matvec(
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × num_cols output
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],    # n × n kernel matrix
@@ -238,7 +238,7 @@ fn gemm_matvec(
         gemm_matvec_naive(ctx, out_ptr, K_ptr, v_ptr, n, num_cols)
 
 
-fn add_noise_diagonal(
+def add_noise_diagonal(
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],

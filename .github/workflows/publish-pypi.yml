@@ -13,6 +13,10 @@ on:
           - group2
           - group3
           - all
+      release_confirmation:
+        description: "Type publish-pypi-0.26.7.0 to publish immutable packages"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,11 +27,23 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Require main branch
+      - name: Require public release branch
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF_NAME}" != "main" ]; then
-            echo "PyPI publishing must run from main, not '${GITHUB_REF_NAME}'."
+          ref_name="${GITHUB_REF_NAME}"
+          case "$ref_name" in
+            release/*) ;;
+            *)
+              echo "PyPI publishing must run from a release/* branch, not '${ref_name}'."
+              exit 1
+              ;;
+          esac
+          if [ "$ref_name" = "main" ] || [ "$ref_name" = "dev" ]; then
+            echo "Package publishing must use a release/* branch, not '${ref_name}'."
+            exit 1
+          fi
+          if [ "${{ inputs.release_confirmation }}" != "publish-pypi-0.26.7.0" ]; then
+            echo "PyPI publishing requires explicit release confirmation."
             exit 1
           fi
 
@@ -67,7 +83,7 @@ jobs:
       - name: Upload distribution artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist/
           if-no-files-found: error
 
@@ -85,7 +101,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp to PyPI
@@ -107,7 +123,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm75 to PyPI
@@ -129,7 +145,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm80 to PyPI
@@ -151,7 +167,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm86 to PyPI
@@ -173,7 +189,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm89 to PyPI
@@ -195,7 +211,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm90 to PyPI
@@ -217,7 +233,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm100 to PyPI
@@ -239,7 +255,7 @@ jobs:
       - name: Download distributions
         uses: actions/download-artifact@v4
         with:
-          name: mojogp-0.26.6.0-dist
+          name: mojogp-0.26.7.0-dist
           path: dist
 
       - name: Publish mojogp-cuda-sm120 to PyPI

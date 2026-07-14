@@ -4,7 +4,7 @@ Provides a single parameter struct that can represent any kernel's parameters,
 enabling generic templates that work across all kernel types.
 """
 
-from memory import UnsafePointer
+from std.memory import UnsafePointer
 
 
 @fieldwise_init
@@ -42,11 +42,11 @@ struct KernelParams(Copyable, Movable):
     var param2: Float32
 
 
-fn make_rbf_params(
+def make_rbf_params(
     outputscale: Float32,
     lengthscale: Float32,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for RBF kernel."""
@@ -62,12 +62,12 @@ fn make_rbf_params(
     )
 
 
-fn make_matern_params(
+def make_matern_params(
     outputscale: Float32,
     lengthscale: Float32,
     nu: Float32,  # 0.5, 1.5, or 2.5
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for Matern kernel."""
@@ -83,12 +83,12 @@ fn make_matern_params(
     )
 
 
-fn make_periodic_params(
+def make_periodic_params(
     outputscale: Float32,
     lengthscale: Float32,
     period: Float32,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for Periodic kernel."""
@@ -104,12 +104,12 @@ fn make_periodic_params(
     )
 
 
-fn make_rq_params(
+def make_rq_params(
     outputscale: Float32,
     lengthscale: Float32,
     alpha: Float32,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for Rational Quadratic kernel."""
@@ -125,11 +125,11 @@ fn make_rq_params(
     )
 
 
-fn make_linear_params(
+def make_linear_params(
     outputscale: Float32,
     variance: Float32,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for Linear kernel."""
@@ -145,12 +145,12 @@ fn make_linear_params(
     )
 
 
-fn make_polynomial_params(
+def make_polynomial_params(
     outputscale: Float32,
     degree: Float32,
     offset: Float32,
-    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     is_ard: Bool = False,
 ) -> KernelParams:
     """Create KernelParams for Polynomial kernel."""

@@ -16,6 +16,7 @@ from tests.benchmarks.prediction_workload import (
 from tests.shared.subprocess_harness import IsolatedGPUTestSession, run_child_main
 
 from tests.shared.benchmarking.data_generators import generate_multi_output_data
+from tests.shared.benchmarking.mojogp_runners import direct_iteration_timing_payload
 from tests.shared.benchmarking.report import save_result_artifact
 from tests.shared.benchmarking.result_types import AccuracyResult, BenchmarkResult, HyperparameterResult, MemoryResult, SpeedResult
 from tests.shared.benchmarking.startup_timing import measure_startup_profile
@@ -83,6 +84,7 @@ def _persistence_case(payload: dict[str, object], session: IsolatedGPUTestSessio
     fit_start = time.perf_counter()
     result = gp.fit(dataset.X_train, dataset.Y_train, max_iterations=35, learning_rate=0.03, verbose=False)
     training_time_s = time.perf_counter() - fit_start
+    timing_payload = direct_iteration_timing_payload(result.iter_times_ms)
     fit_snapshot = session.snapshot_gpu()
 
     pred_before = gp.predict(dataset.X_test, variance_method="exact")
@@ -151,7 +153,17 @@ def _persistence_case(payload: dict[str, object], session: IsolatedGPUTestSessio
             iterations_run=int(result.iterations),
             max_iterations=35,
             early_stopped=int(result.iterations) < 35,
-            ms_per_iteration=training_time_s / max(int(result.iterations), 1) * 1000.0,
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
+            iter_time_min_ms=timing_payload["iter_time_min_ms"],
+            iter_time_q25_ms=timing_payload["iter_time_q25_ms"],
+            iter_time_mean_ms=timing_payload["iter_time_mean_ms"],
+            iter_time_median_ms=timing_payload["iter_time_median_ms"],
+            iter_time_q75_ms=timing_payload["iter_time_q75_ms"],
+            iter_time_max_ms=timing_payload["iter_time_max_ms"],
+            iter_time_p5_ms=timing_payload["iter_time_p5_ms"],
+            iter_time_p95_ms=timing_payload["iter_time_p95_ms"],
+            iter_times_ms=timing_payload["iter_times_ms"],
+            iter_timing_quality=timing_payload["iter_timing_quality"],
             startup_compile_time_s=startup_profile.get("startup_compile_time_s"),
             startup_warm_cache_hit_s=startup_profile.get(
                 "startup_warm_cache_hit_s"
@@ -194,6 +206,7 @@ def _sampling_case(payload: dict[str, object], session: IsolatedGPUTestSession) 
     fit_start = time.perf_counter()
     result = gp.fit(dataset.X_train, dataset.Y_train, max_iterations=35, learning_rate=0.03, verbose=False)
     training_time_s = time.perf_counter() - fit_start
+    timing_payload = direct_iteration_timing_payload(result.iter_times_ms)
     fit_snapshot = session.snapshot_gpu()
 
     pred = gp.predict(dataset.X_test)
@@ -282,7 +295,17 @@ def _sampling_case(payload: dict[str, object], session: IsolatedGPUTestSession) 
             iterations_run=int(result.iterations),
             max_iterations=35,
             early_stopped=int(result.iterations) < 35,
-            ms_per_iteration=training_time_s / max(int(result.iterations), 1) * 1000.0,
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
+            iter_time_min_ms=timing_payload["iter_time_min_ms"],
+            iter_time_q25_ms=timing_payload["iter_time_q25_ms"],
+            iter_time_mean_ms=timing_payload["iter_time_mean_ms"],
+            iter_time_median_ms=timing_payload["iter_time_median_ms"],
+            iter_time_q75_ms=timing_payload["iter_time_q75_ms"],
+            iter_time_max_ms=timing_payload["iter_time_max_ms"],
+            iter_time_p5_ms=timing_payload["iter_time_p5_ms"],
+            iter_time_p95_ms=timing_payload["iter_time_p95_ms"],
+            iter_times_ms=timing_payload["iter_times_ms"],
+            iter_timing_quality=timing_payload["iter_timing_quality"],
             startup_compile_time_s=startup_profile.get("startup_compile_time_s"),
             startup_warm_cache_hit_s=startup_profile.get(
                 "startup_warm_cache_hit_s"

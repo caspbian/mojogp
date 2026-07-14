@@ -9,9 +9,9 @@ Key optimizations:
 3. GPU-based vector operations that stay on device
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
 
 alias float_dtype = DType.float32
 
@@ -20,7 +20,7 @@ alias float_dtype = DType.float32
 # GPU Random Number Generation (Hash-based)
 # =============================================================================
 
-fn kernel_generate_rademacher(
+def kernel_generate_rademacher(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     num_cols: Int,
@@ -43,10 +43,10 @@ fn kernel_generate_rademacher(
     var row = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
     
-    if row >= UInt(n) or col >= UInt(num_cols):
+    if row >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(row)
+    var idx = Int(col) * Int(n) + Int(row)
     
     # Simple hash-based random: combine seed, row, col
     # Using xorshift-style mixing
@@ -60,7 +60,7 @@ fn kernel_generate_rademacher(
     out_ptr[idx] = Float32(1.0) if rand_bit == 1 else Float32(-1.0)
 
 
-fn kernel_generate_rademacher_single_col(
+def kernel_generate_rademacher_single_col(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     seed: UInt64,
@@ -74,7 +74,7 @@ fn kernel_generate_rademacher_single_col(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     # Simple hash-based random
@@ -91,7 +91,7 @@ fn kernel_generate_rademacher_single_col(
 # GPU Column Operations
 # =============================================================================
 
-fn kernel_extract_column(
+def kernel_extract_column(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -107,13 +107,13 @@ fn kernel_extract_column(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
-    out_ptr[idx] = src_ptr[UInt(col_idx) * UInt(n) + idx]
+    out_ptr[idx] = src_ptr[Int(col_idx) * Int(n) + idx]
 
 
-fn kernel_set_column(
+def kernel_set_column(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -129,13 +129,13 @@ fn kernel_set_column(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
-    dst_ptr[UInt(col_idx) * UInt(n) + idx] = src_ptr[idx]
+    dst_ptr[Int(col_idx) * Int(n) + idx] = src_ptr[idx]
 
 
-fn kernel_copy_with_offset(
+def kernel_copy_with_offset(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     size: Int,
@@ -153,17 +153,17 @@ fn kernel_copy_with_offset(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
-    dst_ptr[UInt(dst_offset) + idx] = src_ptr[UInt(src_offset) + idx]
+    dst_ptr[Int(dst_offset) + idx] = src_ptr[Int(src_offset) + idx]
 
 
 # =============================================================================
 # GPU Vector Operations (Stay on Device)
 # =============================================================================
 
-fn kernel_normalize_vector(
+def kernel_normalize_vector(
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     norm_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -179,7 +179,7 @@ fn kernel_normalize_vector(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     var norm = norm_ptr[0]
@@ -187,7 +187,7 @@ fn kernel_normalize_vector(
         v_ptr[idx] /= norm
 
 
-fn kernel_orthogonalize(
+def kernel_orthogonalize(
     w_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_curr_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_prev_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -207,13 +207,13 @@ fn kernel_orthogonalize(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     w_ptr[idx] -= alpha * v_curr_ptr[idx] + beta * v_prev_ptr[idx]
 
 
-fn kernel_update_lanczos_vectors(
+def kernel_update_lanczos_vectors(
     v_curr_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_prev_ptr: UnsafePointer[Float32, MutAnyOrigin],
     w_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -231,7 +231,7 @@ fn kernel_update_lanczos_vectors(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     var v_curr_old = v_curr_ptr[idx]
@@ -239,7 +239,7 @@ fn kernel_update_lanczos_vectors(
     v_curr_ptr[idx] = w_ptr[idx] * beta_inv
 
 
-fn kernel_store_lanczos_vector(
+def kernel_store_lanczos_vector(
     Q_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -255,17 +255,17 @@ fn kernel_store_lanczos_vector(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
-    Q_ptr[UInt(col_idx) * UInt(n) + idx] = v_ptr[idx]
+    Q_ptr[Int(col_idx) * Int(n) + idx] = v_ptr[idx]
 
 
 # =============================================================================
 # Host Functions for GPU Utilities
 # =============================================================================
 
-fn generate_rademacher_probes_gpu(
+def generate_rademacher_probes_gpu(
     ctx: DeviceContext,
     n: Int,
     num_cols: Int,
@@ -303,7 +303,7 @@ fn generate_rademacher_probes_gpu(
     return probes_device
 
 
-fn generate_single_rademacher_probe_gpu(
+def generate_single_rademacher_probe_gpu(
     ctx: DeviceContext,
     n: Int,
     seed: Int = 42,
@@ -332,7 +332,7 @@ fn generate_single_rademacher_probe_gpu(
     return probe_device
 
 
-fn extract_column_gpu(
+def extract_column_gpu(
     ctx: DeviceContext,
     src_device: DeviceBuffer[float_dtype],
     n: Int,

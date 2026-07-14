@@ -240,6 +240,29 @@ def reclaim_provider_bundles_by_name(
     return reclaimed_any
 
 
+def reclaim_provider_bundles(
+    *,
+    owner: Any | None = None,
+    include_live_owners: bool = False,
+    roles: Sequence[str] | None = None,
+) -> bool:
+    """Reclaim registered bundles across all loaded provider modules."""
+
+    reclaimed_any = False
+    while True:
+        progress = False
+        for bundle_id, bundle in list(_BUNDLES.items()):
+            if _should_reclaim_bundle(bundle, owner, include_live_owners, roles):
+                if bundle.owner() is not None and owner is not bundle.owner():
+                    _invoke_owner_releaser(bundle)
+                destroy_provider_bundle(bundle)
+                progress = True
+                reclaimed_any = True
+        if not progress:
+            break
+    return reclaimed_any
+
+
 def bundle_runtime_owner_role(bundle: ProviderBundle | None) -> str | None:
     if bundle is None or bundle.is_destroyed:
         return None

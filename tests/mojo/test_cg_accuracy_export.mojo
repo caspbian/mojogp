@@ -21,11 +21,11 @@ from kernels.constants import (
 )
 
 
-fn has_gpu_accelerator() -> Bool:
+def has_gpu_accelerator() -> Bool:
     return has_nvidia_gpu_accelerator() or has_amd_gpu_accelerator() or has_apple_gpu_accelerator()
 
 
-fn write_array_to_file(filename: String, data: HostBuffer[DType.float32], rows: Int, cols: Int) raises:
+def write_array_to_file(filename: String, data: HostBuffer[DType.float32], rows: Int, cols: Int) raises:
     """Write array to text file (one value per line)."""
     var file = open(filename, "w")
     for i in range(rows):
@@ -37,7 +37,7 @@ fn write_array_to_file(filename: String, data: HostBuffer[DType.float32], rows: 
     file.close()
 
 
-fn solve_and_export_kernel(
+def solve_and_export_kernel(
     ctx: DeviceContext,
     kernel_type: Int,
     kernel_name: String,
@@ -102,7 +102,7 @@ fn solve_and_export_kernel(
     meta_file.close()
 
 
-fn main() raises:
+def main() raises:
     print()
     print("=" * 70)
     print("MOJOGP CG SOLVER - ACCURACY TEST DATA EXPORT (ALL 4 KERNELS)")

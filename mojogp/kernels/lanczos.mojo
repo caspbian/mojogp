@@ -21,10 +21,10 @@ Supports all kernel types (RBF, Matérn 1/2, 3/2, 5/2, Periodic, RQ, Linear, Pol
 with both isotropic and ARD parameterizations.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt, log
-from random import random_float64
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt, log
+from std.random import random_float64
 
 from .constants import (
     float_dtype,
@@ -47,7 +47,7 @@ from .native_numerics import tridiagonal_eigh_native, compute_logdet_from_tridia
 
 alias LANCZOS_BREAKDOWN_TOL = Float32(1e-10)  # Tolerance for Lanczos breakdown
 
-fn compute_kernel_matvec_batched(
+def compute_kernel_matvec_batched(
     out_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ctx: DeviceContext,
     x_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -68,7 +68,7 @@ fn compute_kernel_matvec_batched(
     """
     # Create KernelParams based on kernel type
     var params: KernelParams
-    var lengthscales_ptr = UnsafePointer[Float32, MutAnyOrigin]()  # Null for isotropic
+    var lengthscales_ptr = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()  # Null for isotropic
     
     if kernel_type == KERNEL_TYPE_RBF:
         params = make_rbf_params(outputscale, lengthscale, lengthscales_ptr, is_ard=False)
@@ -99,7 +99,7 @@ fn compute_kernel_matvec_batched(
 # Host Function: Tridiagonal Eigendecomposition (CPU)
 # =============================================================================
 
-fn tridiagonal_eigh(
+def tridiagonal_eigh(
     alpha: UnsafePointer[Float32, MutAnyOrigin],
     beta: UnsafePointer[Float32, MutAnyOrigin],
     m: Int,
@@ -125,7 +125,7 @@ fn tridiagonal_eigh(
 # Host Function: Lanczos Tridiagonalization
 # =============================================================================
 
-fn lanczos_tridiagonalization(
+def lanczos_tridiagonalization(
     ctx: DeviceContext,
     x_device: DeviceBuffer[float_dtype],
     v0_host: HostBuffer[float_dtype],
@@ -265,7 +265,7 @@ fn lanczos_tridiagonalization(
 # Host Function: SLQ Log-Determinant (Isotropic Kernels)
 # =============================================================================
 
-fn compute_lanczos_root(
+def compute_lanczos_root(
     ctx: DeviceContext,
     x_device: DeviceBuffer[float_dtype],
     n: Int,
@@ -489,7 +489,7 @@ fn compute_lanczos_root(
     return S_host
 
 
-fn slq_log_determinant(
+def slq_log_determinant(
     ctx: DeviceContext,
     x_device: DeviceBuffer[float_dtype],
     n: Int,
@@ -595,7 +595,7 @@ fn slq_log_determinant(
 
 
 
-fn compute_logdet_from_tridiag_batched(
+def compute_logdet_from_tridiag_batched(
     ctx: DeviceContext,
     tridiag_diag_batch: List[List[Float32]],   # [num_probes][m] diagonals
     tridiag_offdiag_batch: List[List[Float32]], # [num_probes][m-1] off-diagonals

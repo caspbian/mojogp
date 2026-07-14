@@ -4,8 +4,8 @@ Provides K_test_train @ v computation for both matrix-free and materialized appr
 Also provides fused cross-covariance matrix computation for prediction variance.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.memory import UnsafePointer
 from .matvec_provider import MatvecProvider, MatrixFreeProvider, MaterializedProvider
 from .kernel_functions import (
     rbf_kernel_unified,
@@ -17,7 +17,7 @@ from .kernel_functions import (
 )
 from .kernel_params import KernelParams
 from .constants import MAX_SUPPORTED_DIM
-from gpu.id import block_dim, block_idx, thread_idx
+from std.gpu import block_dim, block_idx, thread_idx
 
 alias float_dtype = DType.float32
 
@@ -26,7 +26,7 @@ alias float_dtype = DType.float32
 # Cross-Covariance Kernel (K_test_train @ v)
 # =============================================================================
 
-fn kernel_cross_matvec[
+def kernel_cross_matvec[
     DIM: Int,
     kernel_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -59,14 +59,14 @@ fn kernel_cross_matvec[
     """
     var i = block_idx.x * block_dim.x + thread_idx.x
     
-    if i >= UInt(m):
+    if i >= Int(m):
         return
     
     # Load x_test[i]
     var x_i = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_i[d] = x_test_ptr[UInt(i) * UInt(DIM) + UInt(d)]
+        x_i[d] = x_test_ptr[Int(i) * Int(DIM) + Int(d)]
     
     # Compute sum_j K(x_test[i], x_train[j]) * v[j]
     var result: Float32 = 0.0
@@ -75,22 +75,22 @@ fn kernel_cross_matvec[
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+            x_j[d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]
         
         # Compute kernel value
         var k_ij = kernel_fn[DIM](x_i, x_j, params)
         
         # Accumulate
-        result += k_ij * v_ptr[UInt(j)]
+        result += k_ij * v_ptr[Int(j)]
     
-    out_ptr[UInt(i)] = result
+    out_ptr[Int(i)] = result
 
 
 # =============================================================================
 # Cross-Covariance Dispatcher
 # =============================================================================
 
-fn compute_cross_matvec(
+def compute_cross_matvec(
     ctx: DeviceContext,
     out_device: DeviceBuffer[float_dtype],
     x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -205,7 +205,7 @@ fn compute_cross_matvec(
 # Fused Cross-Covariance Matrix (K_train_test)
 # =============================================================================
 
-fn kernel_cross_covariance_fused[
+def kernel_cross_covariance_fused[
     DIM: Int,
     kernel_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -235,30 +235,30 @@ fn kernel_cross_covariance_fused[
         params: Kernel parameters
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(n) * UInt(m)
+    var total = Int(n) * Int(m)
     
     if idx >= total:
         return
     
-    var i = Int(idx % UInt(n))  # train point index (row)
-    var j = Int(idx // UInt(n))  # test point index (column)
+    var i = Int(idx % Int(n))  # train point index (row)
+    var j = Int(idx // Int(n))  # test point index (column)
     
     var x_train_i = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_train_i[d] = x_train_ptr[UInt(i) * UInt(DIM) + UInt(d)]
+        x_train_i[d] = x_train_ptr[Int(i) * Int(DIM) + Int(d)]
     
     var x_test_j = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_test_j[d] = x_test_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+        x_test_j[d] = x_test_ptr[Int(j) * Int(DIM) + Int(d)]
     
     var k_ij = kernel_fn[DIM](x_train_i, x_test_j, params)
     
-    out_ptr[UInt(j) * UInt(n) + UInt(i)] = k_ij
+    out_ptr[Int(j) * Int(n) + Int(i)] = k_ij
 
 
-fn compute_cross_covariance_fused(
+def compute_cross_covariance_fused(
     ctx: DeviceContext,
     out_device: DeviceBuffer[float_dtype],
     x_train_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -370,7 +370,7 @@ fn compute_cross_covariance_fused(
 # Provider-Based Cross-Covariance
 # =============================================================================
 
-fn cross_matvec_with_provider[T: MatvecProvider](
+def cross_matvec_with_provider[T: MatvecProvider](
     provider: T,
     x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_device: DeviceBuffer[float_dtype],

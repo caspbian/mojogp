@@ -643,6 +643,31 @@ class SingleOutputGP:
             from .codegen_engine.compiler import make_module_name
 
             kernel_node = self._to_kernel_node()
+            if kernel_node.kernel_type == KernelType.PFK and kernel_node.operator is None:
+                module_name = make_module_name(
+                    kernel_node,
+                    self.dim,
+                    "fn_ptr",
+                    module_suffix="pfk",
+                )
+                revoke_conflicting_provider_leases_by_name(
+                    module_name,
+                    owner=self,
+                    include_live_owners=False,
+                )
+                self._kernel_module = load_kernel_module_engine(
+                    kernel_node,
+                    self.dim,
+                    fresh_load=True,
+                    isolated_load_id=self._isolated_load_id,
+                    verbose=self.verbose,
+                )
+                self._engine = load_engine(
+                    verbose=self.verbose,
+                    fresh_load=True,
+                    isolated_load_id=self._isolated_load_id,
+                )
+                return
             decision = self._resolve_specialization_decision(kernel_node, self.dim)
             translation = translate_compile_inputs(decision)
             training_method = getattr(self, "_training_method", None)
@@ -721,6 +746,19 @@ class SingleOutputGP:
     def _is_single_kernel_type(self, kernel_type: KernelType) -> bool:
         """Whether the resolved kernel tree is exactly one base kernel type."""
         return self.kernel.operator is None and self.kernel.kernel_type == kernel_type
+
+    def _uses_pfk_kernel(self) -> bool:
+        """Whether the current kernel tree contains the internal PFK route."""
+        return kernel_tree_contains_kernel_name(self._kernel_pre_ard, "PFK")
+
+    def _validate_pfk_descriptor_matrix(self, X: np.ndarray, *, name: str) -> None:
+        """Validate descriptor rows for the internal PFK route."""
+        if X.ndim != 2:
+            raise ValueError(f"{name} must be 2D, got shape {X.shape}")
+        if X.shape[1] <= 0:
+            raise ValueError("PFK descriptor_dim must be positive")
+        if np.any(X < 0.0):
+            raise ValueError(f"{name} contains negative PFK descriptor entries")
 
     def _supports_materialized_ard_precond_defaults(self) -> bool:
         """Whether materialized ARD should use ARD-specific preconditioner defaults."""
@@ -1002,6 +1040,25 @@ class SingleOutputGP:
             raise ValueError("X contains NaN or Inf values")
         if np.any(np.isnan(y)) or np.any(np.isinf(y)):
             raise ValueError("y contains NaN or Inf values")
+
+        uses_pfk = self._uses_pfk_kernel()
+        if uses_pfk:
+            if not (
+                self._kernel_pre_ard.kernel_type == KernelType.PFK
+                and self._kernel_pre_ard.operator is None
+            ):
+                raise NotImplementedError(
+                    "PFK composition is in development; the current internal route supports standalone PFK only"
+                )
+            self._validate_pfk_descriptor_matrix(X, name="X")
+            if observation_noise is not None or observation_noise_fn is not None:
+                raise NotImplementedError(
+                    "PFK currently supports scalar learned noise only"
+                )
+            if noise_model != "scalar":
+                raise NotImplementedError(
+                    "PFK currently supports scalar learned noise only"
+                )
 
         if noise_floor <= 0 or not np.isfinite(noise_floor):
             raise ValueError("noise_floor must be finite and > 0")
@@ -1752,6 +1809,9 @@ class SingleOutputGP:
             "has_observation_noise_vector": self._observation_noise_train is not None,
             "noise_regularization": float(result.get("noise_regularization", self._noise_regularization)),
         }
+        for key in ("pfk_route", "pfk_formula"):
+            if key in self._provider_info:
+                self._backend_train_info[key] = self._provider_info[key]
         self._maybe_attach_specialization_metadata(self._backend_train_info)
         for key in (
             "actual_precond_rank",
@@ -2368,7 +2428,7 @@ class SingleOutputGP:
         if progress_adapter is not None:
             train_args.extend([progress_adapter.callback, int(progress_interval)])
         try:
-            result = self._engine.train_mixed(*train_args)
+            result = self._engine.train_mixed(train_args)
         except Exception as exc:
             if progress_adapter is not None:
                 progress_adapter.close_if_needed(failed=True, message=str(exc))
@@ -2532,6 +2592,8 @@ class SingleOutputGP:
             raise ValueError(f"X has {X.shape[1]} features, expected {self.dim}")
         if np.any(np.isnan(X)) or np.any(np.isinf(X)):
             raise ValueError("X_test contains NaN or Inf values")
+        if self._uses_pfk_kernel():
+            self._validate_pfk_descriptor_matrix(X, name="X_test")
 
         surface = surface_for_single_output(self._is_mixed)
         variance_feature = {
@@ -2951,6 +3013,9 @@ class SingleOutputGP:
             "configured_for_cg": prediction_uses_cg,
             "observed_cg_calls": prediction_uses_cg,
         }
+        for key in ("pfk_route", "pfk_formula"):
+            if key in train_info:
+                self._backend_predict_info[key] = train_info[key]
         self._maybe_attach_specialization_metadata(self._backend_predict_info)
         std = np.sqrt(np.maximum(variance, 0))
         if return_var:

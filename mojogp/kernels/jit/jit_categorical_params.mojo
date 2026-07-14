@@ -4,7 +4,7 @@ Training optimizes unconstrained categorical parameters, while correlation matri
 builders consume constrained parameters.
 """
 
-from memory import UnsafePointer
+from std.memory import UnsafePointer
 
 from kernels.categorical_state import CategoricalCorrelationState
 from kernels.constants import (
@@ -16,7 +16,7 @@ from kernels.constants import (
 from kernels.utils import softplus, softplus_derivative, sigmoid, sigmoid_derivative
 
 
-fn _cat_param_local_info(
+def _cat_param_local_info(
     read cat_state: CategoricalCorrelationState,
     param_index: Int,
 ) -> Tuple[Int, Int, Int]:
@@ -30,7 +30,7 @@ fn _cat_param_local_info(
     return (CAT_KERNEL_EHH, 0, 0)
 
 
-fn constrain_cat_raw_param(
+def constrain_cat_raw_param(
     raw: Float32,
     kernel_type: Int,
     levels: Int,
@@ -46,7 +46,7 @@ fn constrain_cat_raw_param(
     return softplus(raw)
 
 
-fn cat_chain_derivative(
+def cat_chain_derivative(
     raw: Float32,
     kernel_type: Int,
     levels: Int,
@@ -62,7 +62,7 @@ fn cat_chain_derivative(
     return softplus_derivative(raw)
 
 
-fn constrained_cat_param(
+def constrained_cat_param(
     read cat_state: CategoricalCorrelationState,
     read raw_cat: List[Float32],
     param_index: Int,
@@ -71,7 +71,7 @@ fn constrained_cat_param(
     return constrain_cat_raw_param(raw_cat[param_index], info[0], info[1], info[2])
 
 
-fn cat_chain_derivative_for_param(
+def cat_chain_derivative_for_param(
     read cat_state: CategoricalCorrelationState,
     read raw_cat: List[Float32],
     param_index: Int,
@@ -80,7 +80,7 @@ fn cat_chain_derivative_for_param(
     return cat_chain_derivative(raw_cat[param_index], info[0], info[1], info[2])
 
 
-fn write_constrained_cat_params(
+def write_constrained_cat_params(
     read cat_state: CategoricalCorrelationState,
     read raw_cat: List[Float32],
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],

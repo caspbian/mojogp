@@ -29,7 +29,6 @@ import numpy as np
 import pytest
 import torch
 
-from mojogp import SingleOutputGP, RBF
 from tests.benchmarks.dataset_manifest import load_dataset_artifact
 from tests.benchmarks.prediction_workload import (
     BENCHMARK_PREDICTION_N_TEST,
@@ -40,11 +39,7 @@ from tests.benchmarks.prediction_workload import (
     prediction_x_test_should_record_failure,
     prediction_x_test_target_specs,
 )
-from tests.benchmarks.single_output_scaling import run_single_output_scaling_subprocess
 from tests.shared.subprocess_harness import run_isolated_case
-from mojogp.gp import (
-    _DEFAULT_PREDICT_NCOLS_HINT,
-)
 
 from .conftest import (
     assert_gpu_available,
@@ -311,32 +306,15 @@ FAIR_SINGLE_OUTPUT_SOLVER = {
 
 def _timing_payload(iter_times_ms: list[float] | np.ndarray | None) -> dict[str, object]:
     if iter_times_ms is None:
-        return {
-            "iter_times_ms": None,
-            "iter_time_min_ms": None,
-            "iter_time_q25_ms": None,
-            "iter_time_mean_ms": None,
-            "iter_time_median_ms": None,
-            "iter_time_q75_ms": None,
-            "iter_time_max_ms": None,
-            "iter_time_p5_ms": None,
-            "iter_time_p95_ms": None,
-        }
+        raise ValueError("Scaling benchmark results must include direct per-iteration timings")
     values = np.asarray(iter_times_ms, dtype=np.float64)
     if values.size == 0:
-        return {
-            "iter_times_ms": [],
-            "iter_time_min_ms": 0.0,
-            "iter_time_q25_ms": 0.0,
-            "iter_time_mean_ms": 0.0,
-            "iter_time_median_ms": 0.0,
-            "iter_time_q75_ms": 0.0,
-            "iter_time_max_ms": 0.0,
-            "iter_time_p5_ms": 0.0,
-            "iter_time_p95_ms": 0.0,
-        }
+        raise ValueError("Scaling benchmark direct per-iteration timings must be non-empty")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Scaling benchmark direct per-iteration timings must be finite")
     return {
         "iter_times_ms": values.tolist(),
+        "iter_timing_quality": "direct_per_iteration",
         "iter_time_min_ms": float(np.min(values)),
         "iter_time_q25_ms": float(np.percentile(values, 25)),
         "iter_time_mean_ms": float(np.mean(values)),
@@ -666,6 +644,7 @@ def _measure_gpytorch_single_prediction_x_test_scaling(
 def _measure_mojogp_jit_startup_profile(
     d: int, training_method: str, ard: bool = False
 ) -> dict[str, float]:
+    from mojogp import SingleOutputGP, RBF
     from mojogp.codegen_engine.compiler import compile_kernel
 
     kernel_node = SingleOutputGP(RBF(ard=ard))._to_kernel_node()
@@ -723,6 +702,7 @@ def _measure_mojogp_jit_startup_profile_with_specialization(
 
     from mojogp import SingleOutputGP, RBF
     from mojogp.codegen_engine.compiler import compile_kernel
+    from mojogp.gp import _DEFAULT_PREDICT_NCOLS_HINT
     from mojogp.specialization import (
         SpecializationRequest,
         build_single_output_descriptor,
@@ -1692,11 +1672,7 @@ def _build_result(
     std = np.sqrt(np.maximum(variance, 1e-10))
     vram_info = get_vram_info()
     timing_payload = _timing_payload(training_iter_times_ms)
-    iter_timing_quality = (
-        "direct_per_iteration"
-        if timing_payload["iter_times_ms"] is not None
-        else "derived_total_div_iterations"
-    )
+    iter_timing_quality = str(timing_payload["iter_timing_quality"])
     startup_profile = startup_profile or {}
     prediction_phase_times = prediction_phase_times or {}
     hyperparameters = HyperparameterResult(
@@ -1788,11 +1764,7 @@ def _build_result(
             iterations_run=iterations_run,
             max_iterations=max_iterations,
             early_stopped=early_stopped,
-            ms_per_iteration=float(
-                timing_payload["iter_time_median_ms"]
-                if timing_payload["iter_time_median_ms"] is not None
-                else (training_time_s / max(iterations_run, 1)) * 1000.0
-            ),
+            ms_per_iteration=float(timing_payload["iter_time_median_ms"]),
             iter_time_min_ms=(
                 None
                 if timing_payload["iter_time_min_ms"] is None
@@ -1929,6 +1901,8 @@ def _run_scaling_case(
     timeout_s: int | None = None,
 ) -> BenchmarkResult:
     if os.environ.get("MOJOGP_SINGLE_OUTPUT_CHILD", "0") != "1":
+        from tests.benchmarks.single_output_scaling import run_single_output_scaling_subprocess
+
         if results_dir is None:
             raise ValueError(
                 "results_dir is required for single-output subprocess benchmark runs"
@@ -2096,6 +2070,8 @@ def _run_scaling_case(
     initial_params = _single_output_initial_params(ard=ard, d=d)
 
     if framework == "mojogp":
+        from mojogp import SingleOutputGP, RBF
+
         if mojogp_solver_policy not in {"strict_fair", "route_default"}:
             raise ValueError(
                 "mojogp_solver_policy must be 'strict_fair' or 'route_default', "
@@ -3289,12 +3265,14 @@ def _assert_no_unexpected_prediction_ooms(
             )
 
 
-def _warm_up_scaling_route(
+def _warm_up_scaling_route_in_process(
     method: str,
     d: int,
     *,
     prediction_modes: tuple[str, ...] | None = None,
 ) -> None:
+    from mojogp import SingleOutputGP, RBF
+
     seed = (900 if method == "materialized" else 1200) + d * 100
     dataset = generate_structured_function_data(
         n_train=512 if method == "materialized" else 1024,
@@ -3325,11 +3303,32 @@ def _warm_up_scaling_route(
         destroy_provider_info()
 
 
+def _warm_up_scaling_route(
+    method: str,
+    d: int,
+    *,
+    prediction_modes: tuple[str, ...] | None = None,
+) -> None:
+    """Warm route caches in a child so parent pytest does not retain GPU memory."""
+
+    run_isolated_case(
+        module="tests.system_benchmarks.run_scaling_warmup_case",
+        payload={
+            "method": method,
+            "d": int(d),
+            "prediction_modes": None if prediction_modes is None else list(prediction_modes),
+        },
+        timeout=600,
+        description=f"Warms MojoGP scaling route method={method} d={d}",
+    )
+
+
 @pytest.mark.minimal
 @pytest.mark.single_output
 @pytest.mark.speed
 @pytest.mark.memory
 @pytest.mark.accuracy
+@pytest.mark.release_candidate
 @requires_cuda
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_route_scaling_certification(results_dir, method: str):
@@ -3719,7 +3718,24 @@ def test_gpytorch_keops_exact_prediction_uses_chunked_matrix_free_path():
 @pytest.mark.minimal
 @requires_cuda
 def test_single_output_hparam_reporting_matches_exactgp_params():
-    assert_gpu_available()
+    payload = run_isolated_case(
+        module="tests.system_benchmarks.run_single_output_hparam_reporting_case",
+        payload={},
+        timeout=600,
+        description="Runs single-output hparam reporting contract case",
+    )
+
+    normalized = payload["normalized"]
+    learned = payload["learned"]
+
+    assert normalized["lengthscale"] == pytest.approx(learned["rbf_lengthscale"])
+    assert normalized["outputscale"] == pytest.approx(learned["rbf_outputscale"])
+    assert normalized["noise"] == pytest.approx(learned["noise"])
+
+
+def _single_output_hparam_reporting_case() -> dict[str, dict[str, float]]:
+    from mojogp import SingleOutputGP, RBF
+
     np.random.seed(7105)
     dataset = generate_structured_function_data(
         n_train=2000,
@@ -3751,6 +3767,7 @@ def test_single_output_hparam_reporting_matches_exactgp_params():
     learned = gp.get_learned_params()
     normalized = normalize_single_output_benchmark_hparams(learned)
 
-    assert normalized["lengthscale"] == pytest.approx(learned["rbf_lengthscale"])
-    assert normalized["outputscale"] == pytest.approx(learned["rbf_outputscale"])
-    assert normalized["noise"] == pytest.approx(learned["noise"])
+    return {
+        "learned": {key: float(value) for key, value in learned.items()},
+        "normalized": {key: float(value) for key, value in normalized.items()},
+    }

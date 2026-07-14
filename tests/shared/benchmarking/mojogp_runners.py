@@ -76,6 +76,34 @@ def _extract_ard_lengthscales(params: Dict[str, Any]) -> np.ndarray:
     return np.asarray([value for _, value in ard_items], dtype=np.float32)
 
 
+def direct_iteration_timing_payload(iter_times_ms: Any) -> Dict[str, Any]:
+    """Return direct per-optimizer-iteration timing summary fields."""
+
+    if iter_times_ms is None:
+        raise ValueError("Benchmark results must include direct per-iteration timings")
+    values = np.asarray(iter_times_ms, dtype=np.float64).reshape(-1)
+    if values.size == 0:
+        raise ValueError("Benchmark direct per-iteration timings must be non-empty")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Direct iteration timings must be finite")
+    return {
+        "iter_times_ms": values.tolist(),
+        "iter_time_min_ms": float(np.min(values)),
+        "iter_time_q25_ms": float(np.percentile(values, 25)),
+        "iter_time_mean_ms": float(np.mean(values)),
+        "iter_time_median_ms": float(np.median(values)),
+        "iter_time_q75_ms": float(np.percentile(values, 75)),
+        "iter_time_max_ms": float(np.max(values)),
+        "iter_time_p5_ms": float(np.percentile(values, 5)),
+        "iter_time_p95_ms": float(np.percentile(values, 95)),
+        "iter_timing_quality": "direct_per_iteration",
+    }
+
+
+def _training_iteration_timing_payload(training_result: Any) -> Dict[str, Any]:
+    return direct_iteration_timing_payload(getattr(training_result, "iter_times_ms", None))
+
+
 def _build_simple_kernel(
     kernel_type: str,
     *,
@@ -117,7 +145,7 @@ def _build_simple_kernel(
         )
     if kernel_type == "polynomial":
         return Kernel.polynomial(
-            degree=3.0 if kernel_param1 is None else float(kernel_param1),
+            degree=2.0 if kernel_param1 is None else float(kernel_param1),
             offset=1.0 if kernel_param2 is None else float(kernel_param2),
             outputscale=init_os,
             ard=ard,
@@ -172,6 +200,46 @@ def _normalize_simple_learned_params(
         )
 
     return normalized
+
+
+def release_mojogp_result(result: Dict[str, Any]) -> None:
+    """Release cached MojoGP wrapper resources after copied benchmark outputs are kept."""
+    import gc
+
+    candidates = []
+    gp = result.pop("gp", None)
+    if gp is not None:
+        candidates.append(gp)
+    params = result.get("learned_params")
+    if isinstance(params, dict):
+        gp = params.pop("_gp", None)
+        if gp is not None:
+            candidates.append(gp)
+
+    seen = set()
+    for gp in candidates:
+        ident = id(gp)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        release = getattr(gp, "_revoke_provider_info", None)
+        if release is None:
+            release = getattr(gp, "_destroy_provider_info", None)
+        if release is not None:
+            try:
+                release()
+            except Exception:
+                pass
+
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
+    except Exception:
+        pass
 
 
 # =============================================================================
@@ -239,7 +307,7 @@ def train_mojogp_simple(
     # Set kernel-specific defaults if not provided
     if kernel_param1 is None:
         if kernel_type == "polynomial":
-            kernel_param1 = 3.0  # degree
+            kernel_param1 = 2.0  # degree
         elif kernel_type == "periodic":
             kernel_param1 = 1.0  # period
         elif kernel_type == "rq":
@@ -347,6 +415,7 @@ def train_mojogp_simple(
         "memory_stats": memory_stats,
         "lanczos_root": training_result.lanczos_root,
         "lanczos_rank": int(training_result.lanczos_rank),
+        **_training_iteration_timing_payload(training_result),
     }
 
 
@@ -538,6 +607,7 @@ def train_mojogp_composite(
         "memory_stats": memory_stats,
         "lanczos_root": training_result.lanczos_root,
         "lanczos_rank": training_result.lanczos_rank,
+        **_training_iteration_timing_payload(training_result),
     }
 
 
@@ -678,6 +748,7 @@ def train_mojogp_multi_output(
         "peak_memory_mb": memory_stats.get("max_mb", 0.0),
         "memory_stats": memory_stats,
         "num_tasks": num_tasks,
+        **_training_iteration_timing_payload(result),
     }
 
 
@@ -844,6 +915,7 @@ def train_mojogp_ard(
         "learned_params": learned_params,
         "peak_memory_mb": memory_stats.get("max_mb", 0.0),
         "memory_stats": memory_stats,
+        **_training_iteration_timing_payload(result),
     }
 
 
@@ -998,10 +1070,17 @@ def run_mojogp_benchmark(
         iterations_run=train_result["iterations_run"],
         max_iterations=train_result["max_iterations"],
         early_stopped=train_result["early_stopped"],
-        ms_per_iteration=(
-            train_result["training_time_s"] / max(train_result["iterations_run"], 1)
-        )
-        * 1000,
+        ms_per_iteration=float(train_result.get("iter_time_median_ms") or 0.0),
+        iter_time_min_ms=train_result.get("iter_time_min_ms"),
+        iter_time_q25_ms=train_result.get("iter_time_q25_ms"),
+        iter_time_mean_ms=train_result.get("iter_time_mean_ms"),
+        iter_time_median_ms=train_result.get("iter_time_median_ms"),
+        iter_time_q75_ms=train_result.get("iter_time_q75_ms"),
+        iter_time_max_ms=train_result.get("iter_time_max_ms"),
+        iter_time_p5_ms=train_result.get("iter_time_p5_ms"),
+        iter_time_p95_ms=train_result.get("iter_time_p95_ms"),
+        iter_times_ms=train_result.get("iter_times_ms"),
+        iter_timing_quality=train_result.get("iter_timing_quality"),
     )
 
     memory_stats = train_result.get("memory_stats", {})
@@ -1048,6 +1127,7 @@ def run_mojogp_benchmark(
         "variance_method": variance_method,
         "n_iterations": n_iterations,
         "lr": lr,
+        "iter_timing_quality": speed.iter_timing_quality,
     }
 
     return BenchmarkResult(

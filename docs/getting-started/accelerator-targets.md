@@ -68,18 +68,18 @@ GPU_TARGET=sm_89 python train.py
 The underscored extra alias will also work, for example
 `pip install "mojogp[sm_89]"`.
 
-Accelerator package versions must exactly match the base package version. For
-release `0.26.6.0`, the package set is:
+Accelerator package versions must exactly match the base package version. For a
+pinned release, the package set is:
 
 ```bash
-mojogp==0.26.6.0
-mojogp-cuda-sm75==0.26.6.0
-mojogp-cuda-sm80==0.26.6.0
-mojogp-cuda-sm86==0.26.6.0
-mojogp-cuda-sm89==0.26.6.0
-mojogp-cuda-sm90==0.26.6.0
-mojogp-cuda-sm100==0.26.6.0
-mojogp-cuda-sm120==0.26.6.0
+mojogp==VERSION
+mojogp-cuda-sm75==VERSION
+mojogp-cuda-sm80==VERSION
+mojogp-cuda-sm86==VERSION
+mojogp-cuda-sm89==VERSION
+mojogp-cuda-sm90==VERSION
+mojogp-cuda-sm100==VERSION
+mojogp-cuda-sm120==VERSION
 ```
 
 MojoGP raises a clear reinstall command if the installed accelerator package is
@@ -87,22 +87,18 @@ missing or does not match the base package version.
 
 ## Source Build Workflow
 
-When building MojoGP from a checkout, pass the target you need to `mojo build`:
+When building MojoGP from a checkout, pass the target you need to `task build`:
 
 ```bash
 git clone https://github.com/caspbian/mojogp.git
 cd mojogp
 pip install -e .
-mojo build mojogp/kernels/jit/jit_engine_bindings.mojo \
-  --emit shared-lib \
-  -I mojogp/ \
-  -o mojogp_jit_engine.so \
-  --target-accelerator sm_89
+task build GPU_TARGET=sm_89
 ```
 
 Then run a small import or fit/predict smoke on hardware with the matching GPU.
-Do not reuse a shared library compiled for one target on a different compute
-capability.
+The build creates the split native engine set for that target; do not reuse
+shared libraries compiled for one target on a different compute capability.
 
 ## Local Documentation Review
 

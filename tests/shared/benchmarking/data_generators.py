@@ -1120,9 +1120,9 @@ def generate_multi_output_heterogeneous_latent_data(
     """Generate multi-output data with heterogeneous latent structure.
 
     Task 0 is dominated by a broad smooth latent, task 1 by a shorter-scale
-    oscillatory latent, and task 2 mixes both. This is designed so a two-latent
-    LMC model can outperform a single-kernel ICM baseline while staying on a
-    numerically stable training path for the active wrapper implementation.
+    oscillatory latent, and task 2 mixes both. This exercises two-latent LMC
+    accuracy while staying on a numerically stable training path for the active
+    wrapper implementation.
     """
     rng = np.random.default_rng(seed)
     n_total = n_train + n_test

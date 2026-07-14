@@ -11,7 +11,7 @@ Types:
 - UnifiedBBMMResult: Full BBMM result with NLL, gradients, and CG solution
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
 
 alias float_dtype = DType.float32
 
@@ -155,7 +155,7 @@ struct CGBufferPool:
     var capacity_dim: Int  # Input dimension for ARD buffers
     var capacity_num_kernel_params: Int  # Number of kernel parameters for generic buffers
     
-    fn __init__(out self, ctx: DeviceContext, n: Int = 1, num_cols: Int = 1, num_probes: Int = 1, max_tridiag_iter: Int = 1) raises:
+    def __init__(out self, ctx: DeviceContext, n: Int = 1, num_cols: Int = 1, num_probes: Int = 1, max_tridiag_iter: Int = 1) raises:
         """Create a buffer pool with initial capacity.
         
         Args:
@@ -273,7 +273,7 @@ struct CGBufferPool:
         self.gradient_dots_device = ctx.enqueue_create_buffer[float_dtype](1 * num_cols_fused)
         self.gradient_dots_host = ctx.enqueue_create_host_buffer[float_dtype](1 * num_cols_fused)
     
-    fn ensure_capacity(mut self, ctx: DeviceContext, n: Int, num_cols: Int, num_probes: Int, max_tridiag_iter: Int, rank: Int = 10, dim: Int = 1, num_kernel_params: Int = 1) raises:
+    def ensure_capacity(mut self, ctx: DeviceContext, n: Int, num_cols: Int, num_probes: Int, max_tridiag_iter: Int, rank: Int = 10, dim: Int = 1, num_kernel_params: Int = 1) raises:
         """Ensure all buffers have sufficient capacity, reallocating if needed.
         
         Adds 20% headroom to avoid frequent reallocations when problem size
@@ -446,11 +446,11 @@ struct BBMMPrecondType(ImplicitlyCopyable):
     
     comptime PIVOTED_CHOLESKY = BBMMPrecondType(0)
     
-    fn __eq__(self, other: Self) -> Bool:
-        return self._value == other._value
+    def __eq__(self, other: Self) -> Bool:
+        return self._value == move._value
     
-    fn __ne__(self, other: Self) -> Bool:
-        return self._value != other._value
+    def __ne__(self, other: Self) -> Bool:
+        return self._value != move._value
 
 
 # =============================================================================
@@ -466,7 +466,7 @@ struct CGResultWithTridiag(Copyable):
     var tridiag_offdiag: List[List[Float32]]  # Off-diagonal elements for each column
     var tridiag_size: Int  # Actual size of tridiagonals
     
-    fn __init__(out self, var solution: DeviceBuffer[float_dtype], num_iterations: Int, converged: Bool,
+    def __init__(out self, var solution: DeviceBuffer[float_dtype], num_iterations: Int, converged: Bool,
                 var tridiag_diag: List[List[Float32]], var tridiag_offdiag: List[List[Float32]], tridiag_size: Int):
         self.solution = solution^
         self.num_iterations = num_iterations
@@ -503,7 +503,7 @@ struct UnifiedBBMMResult(Copyable, Movable):
     var log_det_std: Float32
     var num_gradient_params: Int                    # N (excluding noise)
     
-    fn __init__(
+    def __init__(
         out self,
         inv_quad: Float32,
         log_det: Float32,

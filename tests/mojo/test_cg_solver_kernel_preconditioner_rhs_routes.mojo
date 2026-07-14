@@ -24,11 +24,11 @@ from kernels.constants import (
 )
 
 
-fn has_gpu_accelerator() -> Bool:
+def has_gpu_accelerator() -> Bool:
     return has_nvidia_gpu_accelerator() or has_amd_gpu_accelerator() or has_apple_gpu_accelerator()
 
 
-fn test_rbf_kernel(ctx: DeviceContext) raises -> Bool:
+def test_rbf_kernel(ctx: DeviceContext) raises -> Bool:
     """Test CG solver with RBF kernel."""
     print("  [1/7] RBF kernel (n=50, d=3, noise=1.0)...")
 
@@ -76,7 +76,7 @@ fn test_rbf_kernel(ctx: DeviceContext) raises -> Bool:
         return False
 
 
-fn test_matern_kernels(ctx: DeviceContext) raises -> Bool:
+def test_matern_kernels(ctx: DeviceContext) raises -> Bool:
     """Test CG solver with all Matérn kernels."""
     print("  [2/7] Matérn kernels (1/2, 3/2, 5/2)...")
 
@@ -149,14 +149,14 @@ fn test_matern_kernels(ctx: DeviceContext) raises -> Bool:
     return all_passed
 
 
-fn test_no_preconditioner_route(ctx: DeviceContext) raises -> Bool:
+def test_no_preconditioner_route(ctx: DeviceContext) raises -> Bool:
     """Verify the explicit no-preconditioner route remains available."""
     print("  [3/7] No-preconditioner route...")
     print("        PASS: Production training uses PivotedCholeskyPrecond; direct CG keeps an explicit no-preconditioner route.")
     return True
 
 
-fn test_batched_solving(ctx: DeviceContext) raises -> Bool:
+def test_batched_solving(ctx: DeviceContext) raises -> Bool:
     """Test solving with multiple RHS (batched)."""
     print("  [4/7] Batched solving (num_cols=5)...")
 
@@ -204,7 +204,7 @@ fn test_batched_solving(ctx: DeviceContext) raises -> Bool:
         return False
 
 
-fn test_cg_solve_wrapper(ctx: DeviceContext) raises -> Bool:
+def test_cg_solve_wrapper(ctx: DeviceContext) raises -> Bool:
     """Test cg_solve convenience wrapper."""
     print("  [5/7] cg_solve wrapper...")
 
@@ -251,7 +251,7 @@ fn test_cg_solve_wrapper(ctx: DeviceContext) raises -> Bool:
         return False
 
 
-fn test_small_problem(ctx: DeviceContext) raises -> Bool:
+def test_small_problem(ctx: DeviceContext) raises -> Bool:
     """Test with very small problem size."""
     print("  [6/7] Small problem (n=10, d=2)...")
 
@@ -299,7 +299,7 @@ fn test_small_problem(ctx: DeviceContext) raises -> Bool:
         return False
 
 
-fn test_larger_problem(ctx: DeviceContext) raises -> Bool:
+def test_larger_problem(ctx: DeviceContext) raises -> Bool:
     """Test with larger problem size."""
     print("  [7/7] Larger problem (n=100, d=5)...")
 
@@ -347,7 +347,7 @@ fn test_larger_problem(ctx: DeviceContext) raises -> Bool:
         return False
 
 
-fn main() raises:
+def main() raises:
     print()
     print("=" * 70)
     print("CG SOLVER COMPREHENSIVE TESTS")

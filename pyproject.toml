@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mojogp"
-version = "0.26.6.0"
+version = "0.26.7.0"
 description = "GPU-accelerated Gaussian Process library using Mojo kernels"
 readme = "README.md"
 license = "MIT"
@@ -22,8 +22,8 @@ classifiers = [
 ]
 dependencies = [
     "numpy",
-    "mojo==0.25.7.0",
-    "max==25.7.0",
+    "mojo==1.0.0b2",
+    "max==26.4.0",
     "sympy>=1.12",
     "tqdm",
 ]
@@ -47,24 +47,25 @@ docs = [
 ]
 notebooks = [
     "marimo>=0.23.1",
+    "nbformat",
     "matplotlib",
     "scikit-learn",
     "tqdm",
 ]
-sm75 = ["mojogp-cuda-sm75==0.26.6.0"]
-sm_75 = ["mojogp-cuda-sm75==0.26.6.0"]
-sm80 = ["mojogp-cuda-sm80==0.26.6.0"]
-sm_80 = ["mojogp-cuda-sm80==0.26.6.0"]
-sm86 = ["mojogp-cuda-sm86==0.26.6.0"]
-sm_86 = ["mojogp-cuda-sm86==0.26.6.0"]
-sm89 = ["mojogp-cuda-sm89==0.26.6.0"]
-sm_89 = ["mojogp-cuda-sm89==0.26.6.0"]
-sm90 = ["mojogp-cuda-sm90==0.26.6.0"]
-sm_90 = ["mojogp-cuda-sm90==0.26.6.0"]
-sm100 = ["mojogp-cuda-sm100==0.26.6.0"]
-sm_100 = ["mojogp-cuda-sm100==0.26.6.0"]
-sm120 = ["mojogp-cuda-sm120==0.26.6.0"]
-sm_120 = ["mojogp-cuda-sm120==0.26.6.0"]
+sm75 = ["mojogp-cuda-sm75==0.26.7.0"]
+sm_75 = ["mojogp-cuda-sm75==0.26.7.0"]
+sm80 = ["mojogp-cuda-sm80==0.26.7.0"]
+sm_80 = ["mojogp-cuda-sm80==0.26.7.0"]
+sm86 = ["mojogp-cuda-sm86==0.26.7.0"]
+sm_86 = ["mojogp-cuda-sm86==0.26.7.0"]
+sm89 = ["mojogp-cuda-sm89==0.26.7.0"]
+sm_89 = ["mojogp-cuda-sm89==0.26.7.0"]
+sm90 = ["mojogp-cuda-sm90==0.26.7.0"]
+sm_90 = ["mojogp-cuda-sm90==0.26.7.0"]
+sm100 = ["mojogp-cuda-sm100==0.26.7.0"]
+sm_100 = ["mojogp-cuda-sm100==0.26.7.0"]
+sm120 = ["mojogp-cuda-sm120==0.26.7.0"]
+sm_120 = ["mojogp-cuda-sm120==0.26.7.0"]
 
 [project.urls]
 Homepage = "https://github.com/caspbian/mojogp"
@@ -77,6 +78,9 @@ include = ["mojogp*"]
 
 [tool.setuptools.package-data]
 mojogp = ["**/*.mojo"]
+
+[tool.uv]
+prerelease = "allow"
 
 [tool.uv.sources]
 mojogp-cuda-sm75 = { path = "accelerator_packages/sm75" }

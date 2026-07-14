@@ -34,12 +34,13 @@ class _FakeEngine:
         self.predict_mixed_calls = []
 
     def train_mixed(self, *args):
-        self.train_mixed_calls.append(args)
-        y = np.asarray(args[1], dtype=np.float32)
+        train_args = args[0]
+        self.train_mixed_calls.append(train_args)
+        y = np.asarray(train_args[1], dtype=np.float32)
         return {
-            "params": np.array(args[2], dtype=np.float32),
-            "cat_params": np.array(args[6], dtype=np.float32),
-            "noise": float(args[3]),
+            "params": np.array(train_args[2], dtype=np.float32),
+            "cat_params": np.array(train_args[6], dtype=np.float32),
+            "noise": float(train_args[3]),
             "mean": float(np.mean(y)),
             "nll": 1.23,
             "iterations": 1,

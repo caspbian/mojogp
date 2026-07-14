@@ -8,7 +8,7 @@ import pytest
 from tests.benchmarks.workflow_runner import run_result_benchmark_subprocess
 from tests.shared.benchmarking.gpytorch_models import is_keops_available
 
-from .conftest import assert_gpu_available, assert_gpu_was_used, requires_cuda
+from .conftest import assert_gpu_available, assert_gpu_was_used, requires_cuda, scale_n_for_vram
 
 
 @pytest.mark.minimal
@@ -92,19 +92,20 @@ def test_matched_route_parity_artifact_dimensions(results_dir, framework: str, m
 @pytest.mark.skipif(not is_keops_available(), reason="pykeops not installed")
 def test_matched_route_parity_keops_row(results_dir):
     assert_gpu_available()
+    n_train = scale_n_for_vram(5000, "materialized")
     result = run_result_benchmark_subprocess(
         module="tests.system_benchmarks.run_matched_route_parity_case",
         payload={
             "framework": "gpytorch_keops",
             "method": "matrix_free",
             "prediction_mode": "love",
-            "n": 5000,
+            "n": n_train,
             "d": 17,
         },
         suite_name="mojogp_route_parity",
         benchmark_name="matched_data_route_parity",
         framework="gpytorch",
-        case_id="gpytorch_keops.matched_route_parity.matrix_free.love.n5000.d17",
+        case_id=f"gpytorch_keops.matched_route_parity.matrix_free.love.n{n_train}.d17",
         benchmark_group_id="matched_route_parity.matrix_free.love.d17",
         config={
             "suite_name": "mojogp_route_parity",
@@ -112,7 +113,7 @@ def test_matched_route_parity_keops_row(results_dir):
             "framework": "gpytorch_keops",
             "training_method": "matrix_free",
             "prediction_mode": "love",
-            "n": 5000,
+            "n": n_train,
             "d": 17,
         },
         results_dir=results_dir,

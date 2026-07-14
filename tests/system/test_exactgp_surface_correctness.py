@@ -22,7 +22,7 @@ Feature coverage:
   - Multiple data generators (Friedman #1, sinusoidal, polynomial, linear, periodic, mixed categorical)
 
 All tests use:
-  - n >= 2000 training points (single-output) or n >= 500 (multi-output)
+  - n >= 2000 training points
   - SingleOutputGP / MultiOutputGP Python API (not direct Mojo bindings)
   - GPU for both MojoGP and GPyTorch
   - CG mode for GPyTorch (fair comparison, not Cholesky)
@@ -246,7 +246,7 @@ def periodic_function(
 
 
 def multi_output_correlated(
-    n_train: int = 500,
+    n_train: int = 2000,
     n_test: int = 200,
     d: int = 3,
     T: int = 3,

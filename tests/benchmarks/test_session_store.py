@@ -27,6 +27,12 @@ def test_session_store_initializes_schema(benchmark_store, tmp_path: Path):
         gpu_driver_version="580.126.09",
         cuda_version="13.0",
         gpu_target="sm_89",
+        mojogp_version="0.26.7.0",
+        mojo_package_version="1.0.0b2",
+        mojo_cli_version="mojo 1.0.0b2",
+        max_package_version="26.4.0",
+        accelerator_package_name="mojogp-cuda-sm89",
+        accelerator_package_version="0.26.7.0",
     )
     benchmark_store.upsert_session(record)
     benchmark_store.register_case(

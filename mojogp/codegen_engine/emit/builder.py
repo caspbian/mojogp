@@ -12,7 +12,7 @@ class MojoBuilder:
 
     Usage:
         b = MojoBuilder()
-        b.line("fn foo(x: Int) -> Int:")
+        b.line("def foo(x: Int) -> Int:")
         with b.block():
             b.line("return x * 2")
         print(b.build())

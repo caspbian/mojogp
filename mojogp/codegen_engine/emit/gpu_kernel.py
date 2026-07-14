@@ -159,7 +159,7 @@ def emit_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -204,10 +204,10 @@ def emit_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
             x_name = "x_row" if tm == 1 else f"x_row{t}"
             b.line(f"var {x_name} = InlineArray[Float32, DIM](uninitialized=True)")
             with b.block(f"if valid{suffix}:"):
-                b.line(f"var ro{suffix} = UInt(i{suffix}) * UInt(DIM)")
+                b.line(f"var ro{suffix} = Int(i{suffix}) * Int(DIM)")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line(f"{x_name}[d] = x_ptr[ro{suffix} + UInt(d)]")
+                    b.line(f"{x_name}[d] = x_ptr[ro{suffix} + Int(d)]")
 
         # Per-row accumulators
         for t in range(tm):
@@ -222,10 +222,10 @@ def emit_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line("yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]")
+                    b.line("yj[sb + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]")
             b.line("barrier()")
             b.line("var te = bs if jstart + bs <= n else n - jstart")
             with b.block("for jrel in range(te):"):
@@ -254,7 +254,7 @@ def emit_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
             with b.block(f"if valid{suffix}:"):
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line(f"var off{suffix} = UInt(c) * UInt(n) + UInt(i{suffix})")
+                    b.line(f"var off{suffix} = Int(c) * Int(n) + Int(i{suffix})")
                     b.line(f"out_ptr[off{suffix}] = {acc_name}[c] + noise * v_ptr[off{suffix}]")
 
     return b.build()
@@ -276,7 +276,7 @@ def emit_forward_matvec_splitj(kernel: IRKernel, schedule: ScheduleConfig) -> st
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_forward_matvec_splitj_partials[DIM: Int, NCOLS: Int](")
+    b.line("def fused_forward_matvec_splitj_partials[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("partial_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -315,10 +315,10 @@ def emit_forward_matvec_splitj(kernel: IRKernel, schedule: ScheduleConfig) -> st
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.line("var acc = InlineArray[Float32, NCOLS](fill=Float32(0.0))")
         b.blank()
 
@@ -329,10 +329,10 @@ def emit_forward_matvec_splitj(kernel: IRKernel, schedule: ScheduleConfig) -> st
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line("yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]")
+                    b.line("yj[sb + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]")
             b.line("barrier()")
             b.line("var te = bs if jstart + bs <= chunk_end else chunk_end - jstart")
             with b.block("if valid:"):
@@ -357,7 +357,7 @@ def emit_forward_matvec_splitj(kernel: IRKernel, schedule: ScheduleConfig) -> st
                 b.line("partial_ptr[(chunk_id * NCOLS + c) * n + i] = acc[c]")
 
     b.blank()
-    b.line("fn reduce_splitj_forward_ncols[NCOLS: Int](")
+    b.line("def reduce_splitj_forward_ncols[NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("partial_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -373,7 +373,7 @@ def emit_forward_matvec_splitj(kernel: IRKernel, schedule: ScheduleConfig) -> st
         b.line("var sum_val = Float32(0.0)")
         with b.block("for chunk_id in range(num_chunks):"):
             b.line("sum_val += partial_ptr[(chunk_id * NCOLS + c) * n + i]")
-        b.line("var off = UInt(c) * UInt(n) + UInt(i)")
+        b.line("var off = Int(c) * Int(n) + Int(i)")
         b.line("out_ptr[off] = sum_val + noise * v_ptr[off]")
 
     return b.build()
@@ -388,7 +388,7 @@ def emit_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_all_gradients_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_all_gradients_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -419,10 +419,10 @@ def emit_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         # Load x_row
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         # Gradient accumulators
@@ -439,10 +439,10 @@ def emit_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line("yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]")
+                    b.line("yj[sb + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]")
             b.line("barrier()")
             with b.block("if valid:"):
                 b.line("var te = bs if jstart + bs <= n else n - jstart")
@@ -477,7 +477,7 @@ def emit_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
                     b.line(
-                        "var off = UInt(p_idx) * UInt(n) * UInt(NCOLS) + UInt(c) * UInt(n) + UInt(i)"
+                        "var off = Int(p_idx) * Int(n) * Int(NCOLS) + Int(c) * Int(n) + Int(i)"
                     )
                     b.line("out_ptr[off] = grad_acc[p_idx * NCOLS + c]")
 
@@ -493,7 +493,7 @@ def emit_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_cross_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_cross_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -522,10 +522,10 @@ def emit_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_test_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_test_ptr[ro + Int(d)]")
 
         b.line("var acc = InlineArray[Float32, NCOLS](fill=Float32(0.0))")
         b.line("var jstart = 0")
@@ -535,11 +535,11 @@ def emit_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
                     b.line(
-                        "yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n_train) + UInt(j)]"
+                        "yj[sb + DIM + c] = v_ptr[Int(c) * Int(n_train) + Int(j)]"
                     )
             b.line("barrier()")
             with b.block("if valid:"):
@@ -560,7 +560,7 @@ def emit_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         with b.block("if valid:"):
             b.line("@parameter")
             with b.block("for c in range(NCOLS):"):
-                b.line("out_ptr[UInt(c) * UInt(n_test) + UInt(i)] = acc[c]")
+                b.line("out_ptr[Int(c) * Int(n_test) + Int(i)] = acc[c]")
 
     return b.build()
 
@@ -574,7 +574,7 @@ def emit_extract_diagonal(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_extract_diagonal[DIM: Int](")
+    b.line("def fused_extract_diagonal[DIM: Int](")
     with b.block():
         b.line("diag_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -595,10 +595,10 @@ def emit_extract_diagonal(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         b.blank()
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         b.comment("Self-evaluation: diffs=0, dist_sq=0, dot_prod=x^T@x")
@@ -638,7 +638,7 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_fill_kernel_matrix[DIM: Int](")
+    b.line("def fused_fill_kernel_matrix[DIM: Int](")
     with b.block():
         b.line("k_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -667,15 +667,15 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
 
         # Load x_row[i]
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         # Loop over j columns
         with b.block("for j in range(n):"):
-            b.line("var joff = UInt(j) * UInt(DIM)")
+            b.line("var joff = Int(j) * Int(DIM)")
 
             # Compute intermediates from global memory
             if kernel.needs_diffs:
@@ -688,11 +688,11 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
             if kernel.needs_diffs:
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("diffs[d] = x_row[d] - x_ptr[joff + UInt(d)]")
+                    b.line("diffs[d] = x_row[d] - x_ptr[joff + Int(d)]")
                     if kernel.needs_dist_sq:
                         b.line("dist_sq += diffs[d] * diffs[d]")
                     if kernel.needs_dot:
-                        b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                        b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
                 if kernel.dim > 0:
                     for d in range(kernel.dim):
                         b.line(f"var diff_{d} = diffs[{d}]")
@@ -700,7 +700,7 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 # dot_prod already declared above, just compute it
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                    b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
 
             # Alias for IR that references yj[sb+d]
             b.line("var sb = Int(joff)")
@@ -710,10 +710,10 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
             _emit_default_cat_var_bindings(b, kernel)
             for let in loop_lets:
                 b.line(f"var {let.name} = {emit_ir(let.value)}")
-            b.line(f"k_ptr[UInt(i) * UInt(n) + UInt(j)] = {emit_ir(kernel.forward)}")
+            b.line(f"k_ptr[Int(i) * Int(n) + Int(j)] = {emit_ir(kernel.forward)}")
 
     b.blank()
-    b.line("fn fused_fill_kernel_matrix_2d[DIM: Int](")
+    b.line("def fused_fill_kernel_matrix_2d[DIM: Int](")
     with b.block():
         b.line("k_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -741,11 +741,11 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
             b.blank()
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
-        b.line("var joff = UInt(j) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
+        b.line("var joff = Int(j) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
         b.line("var sb = Int(joff)")
         b.line("var yj = x_ptr")
@@ -754,7 +754,7 @@ def emit_fill_kernel_matrix(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         _emit_default_cat_var_bindings(b, kernel)
         for let in loop_lets:
             b.line(f"var {let.name} = {emit_ir(let.value)}")
-        b.line(f"k_ptr[UInt(i) * UInt(n) + UInt(j)] = {emit_ir(kernel.forward)}")
+        b.line(f"k_ptr[Int(i) * Int(n) + Int(j)] = {emit_ir(kernel.forward)}")
 
     return b.build()
 
@@ -768,7 +768,7 @@ def emit_fill_cross_covariance(kernel: IRKernel, schedule: ScheduleConfig) -> st
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_fill_cross_covariance[DIM: Int](")
+    b.line("def fused_fill_cross_covariance[DIM: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -792,14 +792,14 @@ def emit_fill_cross_covariance(kernel: IRKernel, schedule: ScheduleConfig) -> st
         b.blank()
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_train_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_train_ptr[ro + Int(d)]")
         b.blank()
 
         with b.block("for j in range(n_test):"):
-            b.line("var joff = UInt(j) * UInt(DIM)")
+            b.line("var joff = Int(j) * Int(DIM)")
 
             if kernel.needs_diffs:
                 b.line("var diffs = InlineArray[Float32, DIM](uninitialized=True)")
@@ -811,25 +811,25 @@ def emit_fill_cross_covariance(kernel: IRKernel, schedule: ScheduleConfig) -> st
             if kernel.needs_diffs:
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("diffs[d] = x_row[d] - x_test_ptr[joff + UInt(d)]")
+                    b.line("diffs[d] = x_row[d] - x_test_ptr[joff + Int(d)]")
                     if kernel.needs_dist_sq:
                         b.line("dist_sq += diffs[d] * diffs[d]")
                     if kernel.needs_dot:
-                        b.line("dot_prod += x_row[d] * x_test_ptr[joff + UInt(d)]")
+                        b.line("dot_prod += x_row[d] * x_test_ptr[joff + Int(d)]")
                 if kernel.dim > 0:
                     for d in range(kernel.dim):
                         b.line(f"var diff_{d} = diffs[{d}]")
             elif kernel.needs_dot:
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("dot_prod += x_row[d] * x_test_ptr[joff + UInt(d)]")
+                    b.line("dot_prod += x_row[d] * x_test_ptr[joff + Int(d)]")
 
             b.line("var sb = Int(joff)")
             b.line("var yj = x_test_ptr")
             _emit_xy_aliases(b, kernel)
             _emit_default_cat_var_bindings(b, kernel)
             _emit_let_bindings(b, kernel)
-            b.line(f"out_ptr[UInt(j) * UInt(n_train) + UInt(i)] = {emit_ir(kernel.forward)}")
+            b.line(f"out_ptr[Int(j) * Int(n_train) + Int(i)] = {emit_ir(kernel.forward)}")
 
     return b.build()
 
@@ -843,7 +843,7 @@ def emit_noise_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn kernel_add_noise_vec(")
+    b.line("def kernel_add_noise_vec(")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -857,7 +857,7 @@ def emit_noise_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         b.line("out_ptr[i] = out_ptr[i] + noise * v_ptr[i]")
 
     b.blank()
-    b.line("fn kernel_add_noise_vector_vec(")
+    b.line("def kernel_add_noise_vector_vec(")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -884,7 +884,7 @@ def emit_single_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> s
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn single_gradient_matvec[DIM: Int](")
+    b.line("def single_gradient_matvec[DIM: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -908,23 +908,23 @@ def emit_single_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> s
 
         # Load x_row
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         # This fallback is used by wrapper adapters such as LMC, where the same
         # workspace buffer is reused across parameters. Start each output entry
         # from zero before accumulating over j to avoid stale-gradient carryover.
         with b.block("for c in range(num_cols):"):
-            b.line("out_ptr[UInt(c) * UInt(n) + UInt(i)] = Float32(0.0)")
+            b.line("out_ptr[Int(c) * Int(n) + Int(i)] = Float32(0.0)")
         b.blank()
 
         # Accumulate per column
         b.line("# Accumulate per column")
         with b.block("for j in range(n):"):
-            b.line("var joff = UInt(j) * UInt(DIM)")
+            b.line("var joff = Int(j) * Int(DIM)")
 
             # Compute intermediates
             if kernel.needs_diffs:
@@ -937,11 +937,11 @@ def emit_single_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> s
             if kernel.needs_diffs:
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("diffs[d] = x_row[d] - x_ptr[joff + UInt(d)]")
+                    b.line("diffs[d] = x_row[d] - x_ptr[joff + Int(d)]")
                     if kernel.needs_dist_sq:
                         b.line("dist_sq += diffs[d] * diffs[d]")
                     if kernel.needs_dot:
-                        b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                        b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
                 if kernel.dim > 0:
                     for d in range(kernel.dim):
                         b.line(f"var diff_{d} = diffs[{d}]")
@@ -949,7 +949,7 @@ def emit_single_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> s
                 # dot_prod already declared above, just compute it
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                    b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
 
             b.line("var sb = Int(joff)")
             b.line("var yj = x_ptr")
@@ -967,7 +967,7 @@ def emit_single_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> s
             b.line("var gv = grad[param_index]")
             with b.block("for c in range(num_cols):"):
                 b.line(
-                    "out_ptr[UInt(c) * UInt(n) + UInt(i)] += gv * v_ptr[UInt(c) * UInt(n) + UInt(j)]"
+                    "out_ptr[Int(c) * Int(n) + Int(i)] += gv * v_ptr[Int(c) * Int(n) + Int(j)]"
                 )
 
     return b.build()
@@ -992,7 +992,7 @@ def emit_mixed_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_mixed_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_mixed_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1029,10 +1029,10 @@ def emit_mixed_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str
         b.comment("Pre-load cat indices for row i into registers")
         b.line(f"var cat_i = InlineArray[Int32, MAX_CAT_VARS](fill=Int32(0))")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_ptr[ro + Int(d)]")
             with b.block("for cv in range(num_cat_vars):"):
                 b.line("cat_i[cv] = cat_indices[cv * n + i]")
         b.blank()
@@ -1045,10 +1045,10 @@ def emit_mixed_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line("yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]")
+                    b.line("yj[sb + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]")
                 b.comment("Store cat_j indices as Float32 (small integers fit exactly)")
                 with b.block("for cv in range(num_cat_vars):"):
                     b.line(
@@ -1078,7 +1078,7 @@ def emit_mixed_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str
         with b.block("if valid:"):
             b.line("@parameter")
             with b.block("for c in range(NCOLS):"):
-                b.line("var off = UInt(c) * UInt(n) + UInt(i)")
+                b.line("var off = Int(c) * Int(n) + Int(i)")
                 b.line("out_ptr[off] = acc[c] + noise * v_ptr[off]")
 
     return b.build()
@@ -1101,7 +1101,7 @@ def emit_mixed_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> st
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_mixed_all_gradients_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_mixed_all_gradients_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1137,10 +1137,10 @@ def emit_mixed_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> st
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
         b.line(f"var cat_i = InlineArray[Int32, MAX_CAT_VARS](fill=Int32(0))")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_ptr[ro + Int(d)]")
             with b.block("for cv in range(num_cat_vars):"):
                 b.line("cat_i[cv] = cat_indices[cv * n + i]")
         b.blank()
@@ -1157,10 +1157,10 @@ def emit_mixed_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> st
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
-                    b.line("yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]")
+                    b.line("yj[sb + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]")
                 with b.block("for cv in range(num_cat_vars):"):
                     b.line(
                         f"yj[sb + DIM + NCOLS + cv] = Float32(cat_indices[cv * n + j])"
@@ -1201,7 +1201,7 @@ def emit_mixed_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> st
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
                     b.line(
-                        "var off = UInt(p_idx) * UInt(n) * UInt(NCOLS) + UInt(c) * UInt(n) + UInt(i)"
+                        "var off = Int(p_idx) * Int(n) * Int(NCOLS) + Int(c) * Int(n) + Int(i)"
                     )
                     b.line("out_ptr[off] = grad_acc[p_idx * NCOLS + c]")
 
@@ -1223,7 +1223,7 @@ def emit_mixed_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_mixed_cross_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_mixed_cross_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1260,10 +1260,10 @@ def emit_mixed_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
         b.line(f"var cat_i = InlineArray[Int32, MAX_CAT_VARS](fill=Int32(0))")
         with b.block("if valid:"):
-            b.line("var ro = UInt(i) * UInt(DIM)")
+            b.line("var ro = Int(i) * Int(DIM)")
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("x_row[d] = x_test_ptr[ro + UInt(d)]")
+                b.line("x_row[d] = x_test_ptr[ro + Int(d)]")
             with b.block("for cv in range(num_cat_vars):"):
                 b.line("cat_i[cv] = cat_test[cv * n_test + i]")
         b.blank()
@@ -1276,11 +1276,11 @@ def emit_mixed_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
                 b.line("var sb = tid * DIMY")
                 b.line("@parameter")
                 with b.block("for d in range(DIM):"):
-                    b.line("yj[sb + d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]")
+                    b.line("yj[sb + d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]")
                 b.line("@parameter")
                 with b.block("for c in range(NCOLS):"):
                     b.line(
-                        "yj[sb + DIM + c] = v_ptr[UInt(c) * UInt(n_train) + UInt(j)]"
+                        "yj[sb + DIM + c] = v_ptr[Int(c) * Int(n_train) + Int(j)]"
                     )
                 with b.block("for cv in range(num_cat_vars):"):
                     b.line(
@@ -1310,7 +1310,7 @@ def emit_mixed_cross_matvec(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         with b.block("if valid:"):
             b.line("@parameter")
             with b.block("for c in range(NCOLS):"):
-                b.line("out_ptr[UInt(c) * UInt(n_test) + UInt(i)] = acc[c]")
+                b.line("out_ptr[Int(c) * Int(n_test) + Int(i)] = acc[c]")
 
     return b.build()
 
@@ -1328,7 +1328,7 @@ def emit_mixed_materialize(kernel: IRKernel, schedule: ScheduleConfig) -> str:
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_mixed_fill_kernel_matrix[DIM: Int](")
+    b.line("def fused_mixed_fill_kernel_matrix[DIM: Int](")
     with b.block():
         b.line("k_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1356,11 +1356,11 @@ def emit_mixed_materialize(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         b.blank()
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
-        b.line("var joff = UInt(j) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
+        b.line("var joff = Int(j) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         if kernel.needs_diffs:
@@ -1373,18 +1373,18 @@ def emit_mixed_materialize(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         if kernel.needs_diffs:
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("diffs[d] = x_row[d] - x_ptr[joff + UInt(d)]")
+                b.line("diffs[d] = x_row[d] - x_ptr[joff + Int(d)]")
                 if kernel.needs_dist_sq:
                     b.line("dist_sq += diffs[d] * diffs[d]")
                 if kernel.needs_dot:
-                    b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                    b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
             if kernel.dim > 0:
                 for d in range(kernel.dim):
                     b.line(f"var diff_{d} = diffs[{d}]")
         elif kernel.needs_dot:
             b.line("@parameter")
             with b.block("for d in range(DIM):"):
-                b.line("dot_prod += x_row[d] * x_ptr[joff + UInt(d)]")
+                b.line("dot_prod += x_row[d] * x_ptr[joff + Int(d)]")
 
         b.line("var sb = Int(joff)")
         b.line("var yj = x_ptr")
@@ -1397,7 +1397,7 @@ def emit_mixed_materialize(kernel: IRKernel, schedule: ScheduleConfig) -> str:
         )
         _emit_let_bindings(b, kernel)
         b.line(f"var k_val = {emit_ir(kernel.forward)}")
-        b.line("k_ptr[UInt(i) * UInt(n) + UInt(j)] = k_val")
+        b.line("k_ptr[Int(i) * Int(n) + Int(j)] = k_val")
 
     return b.build()
 
@@ -1415,7 +1415,7 @@ def emit_mixed_extract_diagonal(kernel: IRKernel, schedule: ScheduleConfig) -> s
     b.comment("=" * 77)
     b.blank()
 
-    b.line("fn fused_mixed_extract_diagonal[DIM: Int](")
+    b.line("def fused_mixed_extract_diagonal[DIM: Int](")
     with b.block():
         b.line("diag_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("x_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1444,10 +1444,10 @@ def emit_mixed_extract_diagonal(kernel: IRKernel, schedule: ScheduleConfig) -> s
         b.blank()
 
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
 
         b.comment("Self-evaluation: diffs=0, dist_sq=0, dot_prod=x^T@x")
@@ -1498,7 +1498,7 @@ def emit_kronecker_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) ->
     # MAX_T: compile-time bound on number of output tasks.
     MAX_T = 8
 
-    b.line("fn fused_kronecker_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_kronecker_forward_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1522,17 +1522,17 @@ def emit_kronecker_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) ->
             b.line("p[pi] = params_ptr[pi]")
         b.blank()
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
         # kv[c * MAX_T + t] = sum_j( K(xi,xj) * v[col_offset+c, t, j] )
         b.line(f"var kv = InlineArray[Float32, NCOLS * {MAX_T}](fill=Float32(0.0))")
         b.blank()
         # j outermost — kernel computed ONCE per j
         with b.block("for j in range(n):"):
-            b.line("var sb = Int(UInt(j) * UInt(DIM))")
+            b.line("var sb = Int(Int(j) * Int(DIM))")
             b.line("var yj = x_ptr")
             _emit_intermediates(b, kernel)
             _emit_xy_aliases(b, kernel)
@@ -1544,7 +1544,7 @@ def emit_kronecker_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) ->
                 b.line("var col = col_offset + c")
                 with b.block("for t in range(T):"):
                     b.line(
-                        f"kv[c * {MAX_T} + t] += k_val * v_ptr[UInt(col) * UInt(nT) + UInt(t) * UInt(n) + UInt(j)]"
+                        f"kv[c * {MAX_T} + t] += k_val * v_ptr[Int(col) * Int(nT) + Int(t) * Int(n) + Int(j)]"
                     )
         b.blank()
         # Combine with B matrix and write output
@@ -1557,7 +1557,7 @@ def emit_kronecker_forward_matvec(kernel: IRKernel, schedule: ScheduleConfig) ->
                     with b.block("for t in range(T):"):
                         b.line(f"acc += B_ptr[s * T + t] * kv[c * {MAX_T} + t]")
                     b.line(
-                        "var out_idx = UInt(col) * UInt(nT) + UInt(s) * UInt(n) + UInt(i)"
+                        "var out_idx = Int(col) * Int(nT) + Int(s) * Int(n) + Int(i)"
                     )
                     b.line(
                         "out_ptr[out_idx] = outputscale * acc + noise_ptr[s] * v_ptr[out_idx]"
@@ -1584,7 +1584,7 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
     MAX_T_GRAD = 4
     num_grads = kernel.num_params
 
-    b.line("fn fused_kronecker_gradient_matvec_ncols[DIM: Int, NCOLS: Int](")
+    b.line("def fused_kronecker_gradient_matvec_ncols[DIM: Int, NCOLS: Int](")
     with b.block():
         b.line("out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("v_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -1607,10 +1607,10 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
             b.line("p[pi] = params_ptr[pi]")
         b.blank()
         b.line("var x_row = InlineArray[Float32, DIM](uninitialized=True)")
-        b.line("var ro = UInt(i) * UInt(DIM)")
+        b.line("var ro = Int(i) * Int(DIM)")
         b.line("@parameter")
         with b.block("for d in range(DIM):"):
-            b.line("x_row[d] = x_ptr[ro + UInt(d)]")
+            b.line("x_row[d] = x_ptr[ro + Int(d)]")
         b.blank()
         # kv_g[c * MAX_T_GRAD * NPARAMS + t * NPARAMS + ki]
         # = sum_j( dK/dtheta_ki(xi,xj) * v[col_offset+c, t, j] )
@@ -1622,7 +1622,7 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
         b.blank()
         # j outermost — kernel gradients computed ONCE per j
         with b.block("for j in range(n):"):
-            b.line("var sb = Int(UInt(j) * UInt(DIM))")
+            b.line("var sb = Int(Int(j) * Int(DIM))")
             b.line("var yj = x_ptr")
             _emit_intermediates(b, kernel)
             _emit_xy_aliases(b, kernel)
@@ -1635,7 +1635,7 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
                 b.line("var col = col_offset + c")
                 with b.block("for t in range(T):"):
                     b.line(
-                        "var v_val = v_ptr[UInt(col) * UInt(nT) + UInt(t) * UInt(n) + UInt(j)]"
+                        "var v_val = v_ptr[Int(col) * Int(nT) + Int(t) * Int(n) + Int(j)]"
                     )
                     b.line("@parameter")
                     with b.block(f"for ki in range({num_grads}):"):
@@ -1651,7 +1651,7 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
             with b.block("if col < num_cols:"):
                 with b.block("for s in range(T):"):
                     b.line(
-                        "var out_base = UInt(col) * UInt(nT) + UInt(s) * UInt(n) + UInt(i)"
+                        "var out_base = Int(col) * Int(nT) + Int(s) * Int(n) + Int(i)"
                     )
                     b.line("@parameter")
                     with b.block(f"for ki in range({num_grads}):"):
@@ -1661,6 +1661,6 @@ def emit_kronecker_gradient_matvec(kernel: IRKernel, schedule: ScheduleConfig) -
                                 f"param_acc += B_ptr[s * T + t] * kv_g[c * {MAX_T_GRAD} * {num_grads} + t * {num_grads} + ki]"
                             )
                         b.line(
-                            "out_ptr[UInt(ki) * UInt(nT) * UInt(num_cols) + out_base] = outputscale * param_acc"
+                            "out_ptr[Int(ki) * Int(nT) * Int(num_cols) + out_base] = outputscale * param_acc"
                         )
     return b.build()

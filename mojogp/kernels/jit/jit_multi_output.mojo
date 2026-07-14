@@ -11,10 +11,10 @@ Uses bbmm_with_precond for NLL + kernel param gradients.
 B gradient and per-task noise gradient computed from CG solution + right factors.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt, ceildiv, exp as math_exp, log
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import sqrt, ceildiv, exp as math_exp, log
 
 from kernels.jit.erased_provider import ErasedJITProvider
 from kernels.jit.jit_training import softplus, inv_softplus, pow_float32, compute_cosine_lr, clip_gradient
@@ -27,8 +27,8 @@ from kernels.kronecker_preconditioner import KroneckerPreconditioner
 from kernels.bbmm_gpu_kernels import kernel_dot_matrix
 from kernels.cg_solver import kernel_dot_batched
 from kernels.constants import float_dtype
-from time import perf_counter_ns
-from python import PythonObject
+from std.time import perf_counter_ns
+from std.python import PythonObject
 from kernels.jit.jit_progress import emit_progress_event, progress_interval_should_emit
 
 
@@ -37,7 +37,7 @@ from kernels.jit.jit_progress import emit_progress_event, progress_interval_shou
 # =============================================================================
 
 
-fn kernel_subtract_task_means_blocked(
+def kernel_subtract_task_means_blocked(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
     mean_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -49,7 +49,7 @@ fn kernel_subtract_task_means_blocked(
     if idx >= nT:
         return
     var task = idx // n
-    out_ptr[UInt(idx)] = y_ptr[UInt(idx)] - mean_ptr[UInt(task)]
+    out_ptr[Int(idx)] = y_ptr[Int(idx)] - mean_ptr[Int(task)]
 
 
 struct MultiOutputJITResult(Movable):
@@ -72,7 +72,7 @@ struct MultiOutputJITResult(Movable):
     var n: Int
     var precond_rebuild_count: Int
 
-    fn __init__(
+    def __init__(
         out self, var final_params: List[Float32], num_kernel_params: Int,
         outputscale: Float32, var noise_per_task: List[Float32],
         var B_flat: List[Float32], var mean_per_task: List[Float32], var alpha_blocked: List[Float32],
@@ -100,24 +100,24 @@ struct MultiOutputJITResult(Movable):
         self.n = n
         self.precond_rebuild_count = precond_rebuild_count
 
-    fn __moveinit__(out self, owned other: Self):
-        self.final_params = other.final_params^
-        self.num_kernel_params = other.num_kernel_params
-        self.outputscale = other.outputscale
-        self.noise_per_task = other.noise_per_task^
-        self.B_flat = other.B_flat^
-        self.mean_per_task = other.mean_per_task^
-        self.alpha_blocked = other.alpha_blocked^
-        self.nll_history = other.nll_history^
-        self.cg_iterations_history = other.cg_iterations_history^
-        self.iter_times_ns = other.iter_times_ns^
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.num_tasks = other.num_tasks
-        self.task_rank = other.task_rank
-        self.n = other.n
-        self.precond_rebuild_count = other.precond_rebuild_count
+    def __init__(out self, *, deinit move: Self):
+        self.final_params = move.final_params^
+        self.num_kernel_params = move.num_kernel_params
+        self.outputscale = move.outputscale
+        self.noise_per_task = move.noise_per_task^
+        self.B_flat = move.B_flat^
+        self.mean_per_task = move.mean_per_task^
+        self.alpha_blocked = move.alpha_blocked^
+        self.nll_history = move.nll_history^
+        self.cg_iterations_history = move.cg_iterations_history^
+        self.iter_times_ns = move.iter_times_ns^
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.num_tasks = move.num_tasks
+        self.task_rank = move.task_rank
+        self.n = move.n
+        self.precond_rebuild_count = move.precond_rebuild_count
 
 
 # =============================================================================
@@ -125,7 +125,7 @@ struct MultiOutputJITResult(Movable):
 # =============================================================================
 
 
-fn train_multi_output_jit(
+def train_multi_output_jit(
     base_provider: ErasedJITProvider,
     ctx: DeviceContext,
     y_blocked_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -470,32 +470,12 @@ fn train_multi_output_jit(
                 iteration=iteration, recycle_alpha=False,
                 use_preconditioner=use_preconditioner,
             )
-            cg_converged = bbmm_result.num_iterations < max_cg_iter
 
         var nll = bbmm_result.nll
         nll_history.append(nll)
         cg_iterations_history.append(bbmm_result.num_iterations)
         if verbose and (iteration % 10 == 0 or iteration == max_iterations - 1):
             print("MO Iter", iteration, ": NLL =", nll)
-
-        if not cg_converged:
-            if verbose:
-                print("MO Iter", iteration, ": CG did not converge; stopping with best valid state")
-            iter_times_ns.append(Int(perf_counter_ns() - iter_start))
-            if not has_valid_best:
-                best_nll_seen = nll
-                for p in range(num_kernel_params):
-                    best_raw_params[p] = raw_params[p]
-                best_raw_os = raw_outputscale
-                for t in range(T):
-                    best_raw_noise[t] = raw_noise[t]
-                    best_raw_mean[t] = raw_mean[t]
-                for i in range(T * T):
-                    best_B_host.unsafe_ptr()[i] = task_cov.B.unsafe_ptr()[i]
-                ctx.enqueue_copy(best_sol_host, bbmm_result.solution)
-                ctx.synchronize()
-                has_valid_best = True
-            break
 
         var sol_host = ctx.enqueue_create_host_buffer[float_dtype](nT)
         ctx.enqueue_copy(sol_host, bbmm_result.solution)
@@ -546,9 +526,9 @@ fn train_multi_output_jit(
         for j in range(num_probes):
             kx_provider.forward_matvec(
                 kx_rf_batch.unsafe_ptr(),
-                bbmm_result.right_factors.unsafe_ptr().offset(j * nT), T)
+                ((bbmm_result.right_factors.unsafe_ptr()) + (j * nT)), T)
             ctx.enqueue_function[kernel_dot_matrix](
-                bbmm_result.probe_solutions.unsafe_ptr().offset(j * nT),
+                ((bbmm_result.probe_solutions.unsafe_ptr()) + (j * nT)),
                 kx_rf_batch.unsafe_ptr(),
                 dot_matrix_device.unsafe_ptr(), n, T, T,
                 grid_dim=(T * T,), block_dim=(256,),
@@ -577,8 +557,8 @@ fn train_multi_output_jit(
             for t in range(T):
                 # Data term: -alpha_t^T @ alpha_t
                 ctx.enqueue_function[kernel_dot_batched](
-                    bbmm_result.solution.unsafe_ptr().offset(t * n),
-                    bbmm_result.solution.unsafe_ptr().offset(t * n),
+                    ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
+                    ((bbmm_result.solution.unsafe_ptr()) + (t * n)),
                     dot_result_device.unsafe_ptr(), n, 1,
                     grid_dim=(1, 1), block_dim=(256, 1),
                 )
@@ -590,8 +570,8 @@ fn train_multi_output_jit(
                 var trace_sum = Float32(0)
                 for j in range(num_probes):
                     ctx.enqueue_function[kernel_dot_batched](
-                        bbmm_result.probe_solutions.unsafe_ptr().offset(j * nT + t * n),
-                        bbmm_result.right_factors.unsafe_ptr().offset(j * nT + t * n),
+                        ((bbmm_result.probe_solutions.unsafe_ptr()) + (j * nT + t * n)),
+                        ((bbmm_result.right_factors.unsafe_ptr()) + (j * nT + t * n)),
                         dot_result_device.unsafe_ptr(), n, 1,
                         grid_dim=(1, 1), block_dim=(256, 1),
                     )

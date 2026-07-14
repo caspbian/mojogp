@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-__version__ = "0.26.6.0"
+__version__ = "0.26.7.0"
 SM_TARGET = "sm75"
 
 

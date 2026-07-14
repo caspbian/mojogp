@@ -31,15 +31,15 @@ M has Kronecker block structure:
 Reference: Alvarez et al. (2012), "Kernels for Vector-Valued Functions"
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from memory.unsafe_pointer import alloc
-from math import sqrt, log
-from random import randn, seed as random_seed
-from buffer import NDBuffer
-from linalg.matmul import matmul as max_matmul
-from collections import Optional
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.memory.unsafe_pointer import alloc
+from std.math import sqrt, log
+from std.random import randn, seed as random_seed
+from .layout_tensor_compat import make_f32_2d_tensor
+from linalg.matmul.vendor.blas import matmul as blas_matmul
+from std.collections import Optional
 
 from .constants import float_dtype
 from .preconditioner_trait import Preconditioner
@@ -55,7 +55,7 @@ from .kronecker_preconditioner import (
 # Float64 Cholesky and Solve Helpers (for the inner matrix M)
 # =============================================================================
 
-fn _cholesky_f64(
+def _cholesky_f64(
     A: UnsafePointer[Float64, MutAnyOrigin],  # Input [n × n] row-major (not modified)
     n: Int,
     L: UnsafePointer[Float64, MutAnyOrigin],  # Output lower-triangular [n × n] row-major
@@ -85,7 +85,7 @@ fn _cholesky_f64(
     return True
 
 
-fn _cholesky_solve_f64(
+def _cholesky_solve_f64(
     L: UnsafePointer[Float64, MutAnyOrigin],  # Lower-triangular [n × n] row-major
     b: UnsafePointer[Float64, MutAnyOrigin],  # RHS [n] (not modified)
     x: UnsafePointer[Float64, MutAnyOrigin],  # Solution [n]
@@ -110,7 +110,7 @@ fn _cholesky_solve_f64(
     y.free()
 
 
-fn _cholesky_f32(
+def _cholesky_f32(
     A: UnsafePointer[Float32, MutAnyOrigin],  # Input [n × n] row-major
     n: Int,
     L: UnsafePointer[Float32, MutAnyOrigin],  # Output lower-triangular [n × n] row-major
@@ -189,7 +189,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
     var temp_Ln: DeviceBuffer[float_dtype]      # [n] temp for L products
     var w_result: DeviceBuffer[float_dtype]     # [nT * max_cols] accumulated U @ z
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         L_all_device: DeviceBuffer[float_dtype],  # [R * n * r] contiguous
@@ -255,6 +255,23 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             D_sqrt_host_buf[t] = self.D_sqrt_host.unsafe_ptr()[t]
         ctx.enqueue_copy(dst_buf=self.D_inv_device, src_buf=D_inv_host_buf)
         ctx.enqueue_copy(dst_buf=self.D_sqrt_device, src_buf=D_sqrt_host_buf)
+
+        if r <= 0:
+            self.LtL_all_host = alloc[Float32](1)
+            self.LtL_all_host[0] = Float32(0.0)
+            self.M_chol = alloc[Float64](1)
+            self.M_chol[0] = Float64(1.0)
+
+            self.log_det_val = Float32(0.0)
+            for t in range(T):
+                self.log_det_val += Float32(n) * log(noise_host.unsafe_ptr()[t])
+
+            self.w_dinv = ctx.enqueue_create_buffer[float_dtype](nT * max_num_cols)
+            self.temp_Lr = ctx.enqueue_create_buffer[float_dtype](1)
+            self.temp_Ln = ctx.enqueue_create_buffer[float_dtype](n)
+            self.w_result = ctx.enqueue_create_buffer[float_dtype](nT * max_num_cols)
+            ctx.synchronize()
+            return
         
         # =====================================================================
         # Step 1: Compute L_s^T L_{s'} for all pairs via GPU matmul
@@ -276,14 +293,14 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                 # L_s1^T @ L_s2 = NDBuffer[r,n] @ NDBuffer[r,n]^T = matmul[transpose_b=True]
                 
                 var LtL_device = ctx.enqueue_create_buffer[float_dtype](r * r)
-                var L_s1_ndbuf = NDBuffer[DType.float32, 2](
-                    self.L_all_device.unsafe_ptr().offset(s1 * n * r), (r, n)
+                var L_s1_ndbuf = make_f32_2d_tensor(
+                    ((self.L_all_device.unsafe_ptr()) + (s1 * n * r)), r, n
                 )
-                var L_s2_ndbuf = NDBuffer[DType.float32, 2](
-                    self.L_all_device.unsafe_ptr().offset(s2 * n * r), (r, n)
+                var L_s2_ndbuf = make_f32_2d_tensor(
+                    ((self.L_all_device.unsafe_ptr()) + (s2 * n * r)), r, n
                 )
-                var LtL_ndbuf = NDBuffer[DType.float32, 2](LtL_device.unsafe_ptr(), (r, r))
-                max_matmul[transpose_b=True, target="gpu"](LtL_ndbuf, L_s1_ndbuf, L_s2_ndbuf, opt_ctx)
+                var LtL_ndbuf = make_f32_2d_tensor(LtL_device.unsafe_ptr(), r, r)
+                blas_matmul[use_tf32=False](ctx, LtL_ndbuf, L_s1_ndbuf, L_s2_ndbuf, c_row_major=True, transpose_b=True)
                 
                 # Copy to host
                 var LtL_host_buf = ctx.enqueue_create_host_buffer[float_dtype](r * r)
@@ -392,7 +409,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
         
         ctx.synchronize()
     
-    fn apply_precond(
+    def apply_precond(
         self,
         ctx: DeviceContext,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -420,6 +437,19 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
         var Kt = self.K_total
         alias BLOCK = 256
         var opt_ctx = Optional[DeviceContext](ctx)
+
+        if r <= 0 or Kt <= 0:
+            var total_elements = nT * num_cols
+            var num_blocks = (total_elements + BLOCK - 1) // BLOCK
+            ctx.enqueue_function[kernel_scale_task_blocks](
+                out_ptr, v_ptr,
+                self.D_inv_device.unsafe_ptr(),
+                nn, T, nT, num_cols,
+                grid_dim=(num_blocks,), block_dim=(BLOCK,),
+            )
+            if sync:
+                ctx.synchronize()
+            return
         
         # D^{-1} as per-task scale: 1/noise_t
         # Need a DeviceBuffer with 1/noise for the task scaling kernel
@@ -433,7 +463,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             var total_elements = nT
             var num_blocks = (total_elements + BLOCK - 1) // BLOCK
             ctx.enqueue_function[kernel_scale_task_blocks](
-                self.w_dinv.unsafe_ptr().offset(c * nT), v_ptr.offset(c * nT),
+                ((self.w_dinv.unsafe_ptr()) + (c * nT)), ((v_ptr) + (c * nT)),
                 self.D_inv_device.unsafe_ptr(),
                 nn, T, nT, 1,  # Process as 1-column block at correct offset
                 grid_dim=(num_blocks,), block_dim=(BLOCK,),
@@ -453,15 +483,15 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             var w_dinv_ptr = self.w_dinv.unsafe_ptr()
             
             for s in range(R):
-                var L_s_ndbuf = NDBuffer[DType.float32, 2](
-                    L_all_ptr.offset(s * nn * r), (r, nn)
+                var L_s_ndbuf = make_f32_2d_tensor(
+                    ((L_all_ptr) + (s * nn * r)), r, nn
                 )
                 
                 for t in range(T):
                     # Extract w_t for this column into temp_Ln
                     var w_t_offset = c * nT + t * nn
                     ctx.enqueue_function[kernel_copy](
-                        self.temp_Ln.unsafe_ptr(), w_dinv_ptr.offset(w_t_offset), nn,
+                        self.temp_Ln.unsafe_ptr(), ((w_dinv_ptr) + (w_t_offset)), nn,
                         grid_dim=((nn + 255) // 256,), block_dim=(256,),
                     )
                     
@@ -472,9 +502,9 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                     # result [r, 1] = L_s^T [r, n] @ w_t [n, 1]
                     # In row-major NDBuffer: result [1, r] = w_t^T [1, n] @ L_s^T^T [n, r]
                     # = w_t^T [1, n] @ L_s_ndbuf^T [n, r] → transpose_b=True
-                    var w_t_ndbuf = NDBuffer[DType.float32, 2](self.temp_Ln.unsafe_ptr(), (1, nn))
-                    var result_ndbuf = NDBuffer[DType.float32, 2](self.temp_Lr.unsafe_ptr(), (1, r))
-                    max_matmul[transpose_b=True, target="gpu"](result_ndbuf, w_t_ndbuf, L_s_ndbuf, opt_ctx)
+                    var w_t_ndbuf = make_f32_2d_tensor(self.temp_Ln.unsafe_ptr(), 1, nn)
+                    var result_ndbuf = make_f32_2d_tensor(self.temp_Lr.unsafe_ptr(), 1, r)
+                    blas_matmul[use_tf32=False](ctx, result_ndbuf, w_t_ndbuf, L_s_ndbuf, c_row_major=True, transpose_b=True)
                     
                     # Copy result to host
                     var temp_Lr_host = ctx.enqueue_create_host_buffer[float_dtype](r)
@@ -512,7 +542,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             # Zero the result for this column
             var num_blocks_nT = (nT + BLOCK - 1) // BLOCK
             ctx.enqueue_function[_kernel_zero](
-                self.w_result.unsafe_ptr().offset(c * nT), nT,
+                ((self.w_result.unsafe_ptr()) + (c * nT)), nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             
@@ -525,12 +555,12 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                     ctx.enqueue_copy(dst_buf=self.temp_Lr, src_buf=z_host_buf)
                     
                     # L_s @ z_sj: [1, n] = [1, r] @ [r, n]
-                    var z_ndbuf = NDBuffer[DType.float32, 2](self.temp_Lr.unsafe_ptr(), (1, r))
-                    var L_s_ndbuf = NDBuffer[DType.float32, 2](
-                        L_all_ptr.offset(s * nn * r), (r, nn)
+                    var z_ndbuf = make_f32_2d_tensor(self.temp_Lr.unsafe_ptr(), 1, r)
+                    var L_s_ndbuf = make_f32_2d_tensor(
+                        ((L_all_ptr) + (s * nn * r)), r, nn
                     )
-                    var Lz_ndbuf = NDBuffer[DType.float32, 2](self.temp_Ln.unsafe_ptr(), (1, nn))
-                    max_matmul[target="gpu"](Lz_ndbuf, z_ndbuf, L_s_ndbuf, opt_ctx)
+                    var Lz_ndbuf = make_f32_2d_tensor(self.temp_Ln.unsafe_ptr(), 1, nn)
+                    blas_matmul[use_tf32=False](ctx, Lz_ndbuf, z_ndbuf, L_s_ndbuf, c_row_major=True)
                     
                     # Accumulate C_s[t,j] * L_s @ z_sj into result for each task t
                     for t in range(T):
@@ -539,7 +569,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                             var result_offset = c * nT + t * nn
                             var axpy_blocks = (nn + BLOCK - 1) // BLOCK
                             ctx.enqueue_function[_kernel_axpy](
-                                self.w_result.unsafe_ptr().offset(result_offset),
+                                ((self.w_result.unsafe_ptr()) + (result_offset)),
                                 self.temp_Ln.unsafe_ptr(),
                                 c_val,
                                 nn,
@@ -554,8 +584,8 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             # D^{-1} task scaling before subtracting. For T=1,R=1 this reduces
             # to the single-output pivoted-Cholesky preconditioner formula.
             ctx.enqueue_function[kernel_scale_task_blocks](
-                self.w_result.unsafe_ptr().offset(c * nT),
-                self.w_result.unsafe_ptr().offset(c * nT),
+                ((self.w_result.unsafe_ptr()) + (c * nT)),
+                ((self.w_result.unsafe_ptr()) + (c * nT)),
                 self.D_inv_device.unsafe_ptr(),
                 nn, T, nT, 1,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
@@ -564,9 +594,9 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             var total_col = nT
             var nb = (total_col + BLOCK - 1) // BLOCK
             ctx.enqueue_function[kernel_subtract_scaled](
-                out_ptr.offset(c * nT),
-                self.w_dinv.unsafe_ptr().offset(c * nT),
-                self.w_result.unsafe_ptr().offset(c * nT),
+                ((out_ptr) + (c * nT)),
+                ((self.w_dinv.unsafe_ptr()) + (c * nT)),
+                ((self.w_result.unsafe_ptr()) + (c * nT)),
                 Float32(1.0),
                 total_col,
                 grid_dim=(nb,), block_dim=(BLOCK,),
@@ -580,14 +610,14 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
         if sync:
             ctx.synchronize()
     
-    fn log_det(self, ctx: DeviceContext) raises -> Float32:
+    def log_det(self, ctx: DeviceContext) raises -> Float32:
         """Return precomputed log|P|.
         
         log|P| = n * sum_t log(noise_t) + 2 * sum(log(diag(chol_M)))
         """
         return self.log_det_val
     
-    fn sample_probes(
+    def sample_probes(
         self,
         ctx: DeviceContext,
         out_device: DeviceBuffer[float_dtype],
@@ -617,10 +647,6 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
         var z_noise_host = ctx.enqueue_create_host_buffer[float_dtype](nT * num_probes)
         randn[DType.float32](z_noise_host.unsafe_ptr(), nT * num_probes)
         
-        # Generate w ~ N(0, I_{K_total * num_probes}) on host
-        var w_rank_host = ctx.enqueue_create_host_buffer[float_dtype](Kt * num_probes)
-        randn[DType.float32](w_rank_host.unsafe_ptr(), Kt * num_probes)
-        
         # Copy noise part to device
         var z_noise_device = ctx.enqueue_create_buffer[float_dtype](nT * num_probes)
         ctx.enqueue_copy(dst_buf=z_noise_device, src_buf=z_noise_host)
@@ -635,6 +661,15 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
             nn, T, nT, num_probes,
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
+
+        if r <= 0 or Kt <= 0:
+            ctx.synchronize()
+            _ = z_noise_device
+            return
+
+        # Generate w ~ N(0, I_{K_total * num_probes}) on host
+        var w_rank_host = ctx.enqueue_create_host_buffer[float_dtype](Kt * num_probes)
+        randn[DType.float32](w_rank_host.unsafe_ptr(), Kt * num_probes)
         
         # Add U w contribution
         # For each probe p, latent s, task pair (j, t):
@@ -666,12 +701,12 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                     ctx.enqueue_copy(dst_buf=temp_w_r, src_buf=w_sj_host)
                     
                     # L_s @ w_sj: [1, n] = [1, r] @ [r, n]
-                    var w_ndbuf = NDBuffer[DType.float32, 2](temp_w_r.unsafe_ptr(), (1, r))
-                    var L_s_ndbuf = NDBuffer[DType.float32, 2](
-                        L_all_ptr.offset(s * nn * r), (r, nn)
+                    var w_ndbuf = make_f32_2d_tensor(temp_w_r.unsafe_ptr(), 1, r)
+                    var L_s_ndbuf = make_f32_2d_tensor(
+                        ((L_all_ptr) + (s * nn * r)), r, nn
                     )
-                    var Lw_ndbuf = NDBuffer[DType.float32, 2](temp_Lw.unsafe_ptr(), (1, nn))
-                    max_matmul[target="gpu"](Lw_ndbuf, w_ndbuf, L_s_ndbuf, opt_ctx)
+                    var Lw_ndbuf = make_f32_2d_tensor(temp_Lw.unsafe_ptr(), 1, nn)
+                    blas_matmul[use_tf32=False](ctx, Lw_ndbuf, w_ndbuf, L_s_ndbuf, c_row_major=True)
                     
                     # Accumulate C_s[t,j] * L_s @ w_sj for each task t
                     for t in range(T):
@@ -680,7 +715,7 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
                             var out_offset = p * nT + t * nn
                             var axpy_blocks = (nn + BLOCK - 1) // BLOCK
                             ctx.enqueue_function[_kernel_axpy](
-                                out_ptr.offset(out_offset),
+                                ((out_ptr) + (out_offset)),
                                 temp_Lw.unsafe_ptr(),
                                 c_val,
                                 nn,
@@ -694,11 +729,11 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
         _ = temp_Lw
         _ = temp_w_r
     
-    fn get_rank(self) -> Int:
+    def get_rank(self) -> Int:
         """Return the rank of the pivoted Cholesky factors."""
         return self.rank
     
-    fn __del__(deinit self):
+    def __del__(deinit self):
         """Clean up manually allocated memory."""
         self.M_chol.free()
         self.LtL_all_host.free()
@@ -708,12 +743,12 @@ struct LMCPreconditioner(Preconditioner, Copyable, Movable):
 # Helper GPU Kernel
 # =============================================================================
 
-fn _kernel_zero(
+def _kernel_zero(
     ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
 ) -> None:
     """Zero a buffer."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     ptr[idx] = Float32(0.0)

@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import importlib.metadata as importlib_metadata
 from pathlib import Path
 from typing import Optional
 
@@ -60,6 +61,7 @@ def _complete_mojo_env(binary: str, env: dict) -> dict:
     modular_dir = Path(binary).resolve().parents[1]
     lib_dir = modular_dir / "lib"
     mojo_lib_dir = lib_dir / "mojo"
+    modular_home = modular_dir / "share" / "max"
 
     completed = dict(env)
     completed["MODULAR_MOJO_MAX_IMPORT_PATH"] = str(mojo_lib_dir)
@@ -67,7 +69,7 @@ def _complete_mojo_env(binary: str, env: dict) -> dict:
     completed["MODULAR_MOJO_MAX_PACKAGE_ROOT"] = str(modular_dir)
     completed["MODULAR_MAX_PACKAGE_ROOT"] = str(modular_dir)
     completed["MODULAR_MAX_PATH"] = str(modular_dir)
-    completed["MODULAR_HOME"] = str(modular_dir)
+    completed["MODULAR_HOME"] = str(modular_home if modular_home.exists() else modular_dir)
 
     compilerrt = lib_dir / "libKGENCompilerRTShared.so"
     if compilerrt.exists():
@@ -122,12 +124,6 @@ def _find_mojo_binary_and_env() -> tuple[str, dict]:
     if env_mojo and Path(env_mojo).exists():
         return env_mojo, _complete_mojo_env(env_mojo, dict(os.environ))
 
-    package_root = Path(__file__).resolve().parents[1]
-    max_sdk = Path(os.environ.get("MOJOGP_MAX_SDK", package_root / "max_sdk_bundle" / "max"))
-    bundled_mojo = max_sdk / "bin" / "mojo"
-    if bundled_mojo.exists():
-        return str(bundled_mojo), _complete_mojo_env(str(bundled_mojo), dict(os.environ))
-
     # Try to import mojo._entrypoints to get the canonical environment
     # This works when running in the same venv where mojo is installed
     try:
@@ -140,6 +136,13 @@ def _find_mojo_binary_and_env() -> tuple[str, dict]:
     except (ImportError, Exception):
         pass
 
+    env_max_sdk = os.environ.get("MOJOGP_MAX_SDK")
+    if env_max_sdk:
+        max_sdk = Path(env_max_sdk)
+        bundled_mojo = max_sdk / "bin" / "mojo"
+        if bundled_mojo.exists():
+            return str(bundled_mojo), _complete_mojo_env(str(bundled_mojo), dict(os.environ))
+
     # Fallback: find the modular package and compute env ourselves
     modular_dir = _find_modular_package()
     if modular_dir is None:
@@ -151,6 +154,33 @@ def _find_mojo_binary_and_env() -> tuple[str, dict]:
 
     binary = str(modular_dir / "bin" / "mojo")
     return binary, _complete_mojo_env(binary, dict(os.environ))
+
+
+def get_mojo_toolchain_identity() -> str:
+    """Return the selected Mojo/MAX toolchain identity for native cache keys."""
+
+    mojo_bin, mojo_env = _find_mojo_binary_and_env()
+    try:
+        result = subprocess.run(
+            [mojo_bin, "--version"],
+            env=mojo_env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        mojo_version = result.stdout.strip() or result.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        mojo_version = "mojo-version-unavailable"
+
+    package_versions = []
+    for package_name in ("mojo", "mojo-compiler", "max", "max-core", "max-mojo-libs"):
+        try:
+            package_versions.append(f"{package_name}={importlib_metadata.version(package_name)}")
+        except importlib_metadata.PackageNotFoundError:
+            package_versions.append(f"{package_name}=uninstalled")
+
+    return "|".join([mojo_bin, mojo_version, *package_versions])
 
 
 def _build_mojo_cmd(

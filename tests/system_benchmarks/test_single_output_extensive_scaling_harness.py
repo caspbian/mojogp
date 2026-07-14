@@ -19,6 +19,7 @@ from .extensive_scaling_report import save_extensive_scaling_summary
 from tests.shared.benchmarking.report import print_result
 from .test_scaling_certification_harness import (
     _benchmark_targets,
+    _quick_enabled,
     _run_scaling_case,
     _warm_up_scaling_route,
 )
@@ -29,6 +30,10 @@ MOJOGP_PRESETS = ["fast", "balanced", "accurate"]
 
 def _route_prediction_mode(method: str) -> str:
     return "exact" if method == "materialized" else "love"
+
+
+def _active_extensive_variety() -> str:
+    return "minimal" if _quick_enabled() else "extensive"
 
 
 def _run_extensive_case_capture(
@@ -52,7 +57,7 @@ def _run_extensive_case_capture(
             framework=framework,
             prediction_mode=prediction_mode,
             tier=tier,
-            benchmark_variety="extensive",
+            benchmark_variety=_active_extensive_variety(),
             benchmark_track="scaling",
             n_selection_policy=(
                 "vram" if method == "materialized" else "bandwidth"
@@ -100,7 +105,8 @@ def _run_extensive_case_capture(
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_single_output_extensive_scaling(results_dir, method: str):
     assert_gpu_available()
-    sizes, dims, tier, _ = _benchmark_targets(method, benchmark_variety="extensive")
+    benchmark_variety = _active_extensive_variety()
+    sizes, dims, tier, _ = _benchmark_targets(method, benchmark_variety=benchmark_variety)
 
     results = []
     failures = []
@@ -161,7 +167,8 @@ def test_single_output_extensive_scaling(results_dir, method: str):
 @pytest.mark.parametrize("method", ["materialized", "matrix_free"])
 def test_single_output_mojogp_preset_sweep(results_dir, method: str):
     assert_gpu_available()
-    sizes, dims, tier, _ = _benchmark_targets(method, benchmark_variety="extensive")
+    benchmark_variety = _active_extensive_variety()
+    sizes, dims, tier, _ = _benchmark_targets(method, benchmark_variety=benchmark_variety)
     benchmark_name = f"single_output_preset_sweep_{method}"
     presets = list(MOJOGP_PRESETS)
 

@@ -1,4 +1,4 @@
-from python import PythonObject
+from std.python import PythonObject
 
 
 alias DEFAULT_PREDICT_LANCZOS_RANK = 100
@@ -8,19 +8,19 @@ alias DEFAULT_MIXED_MATERIALIZED_PREDICT_LANCZOS_RANK = 200
 alias DEFAULT_MIXED_MATERIALIZED_ARD_PREDICT_LANCZOS_RANK = 300
 
 
-fn _info_bool(info: PythonObject, key: String) raises -> Bool:
+def _info_bool(info: PythonObject, key: String) raises -> Bool:
     if Bool(info.__contains__(key)):
-        return Bool(info[key].__bool__())
+        return Bool(py=info[key])
     return False
 
 
-fn _info_materialization_mode(info: PythonObject) raises -> Int:
+def _info_materialization_mode(info: PythonObject) raises -> Int:
     if Bool(info.__contains__("materialization_mode")):
-        return Int(info["materialization_mode"].__int__())
+        return Int(py=info["materialization_mode"])
     return 0
 
 
-fn _resolve_exact_predict_lanczos_rank(
+def _resolve_exact_predict_lanczos_rank(
     info: PythonObject,
     requested_rank: Int,
     is_mixed: Bool,
@@ -45,7 +45,7 @@ fn _resolve_exact_predict_lanczos_rank(
     return min_rank
 
 
-fn _resolve_multi_predict_lanczos_rank(
+def _resolve_multi_predict_lanczos_rank(
     requested_rank: Int,
     is_mixed: Bool,
     use_materialized: Bool,

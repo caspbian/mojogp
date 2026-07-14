@@ -66,6 +66,12 @@ class BenchmarkSessionRecord:
     gpu_driver_version: str | None = None
     cuda_version: str | None = None
     gpu_target: str | None = None
+    mojogp_version: str | None = None
+    mojo_package_version: str | None = None
+    mojo_cli_version: str | None = None
+    max_package_version: str | None = None
+    accelerator_package_name: str | None = None
+    accelerator_package_version: str | None = None
 
 
 class BenchmarkSessionStore:
@@ -104,7 +110,13 @@ class BenchmarkSessionStore:
                     gpu_total_vram_mb REAL,
                     gpu_driver_version TEXT,
                     cuda_version TEXT,
-                    gpu_target TEXT
+                    gpu_target TEXT,
+                    mojogp_version TEXT,
+                    mojo_package_version TEXT,
+                    mojo_cli_version TEXT,
+                    max_package_version TEXT,
+                    accelerator_package_name TEXT,
+                    accelerator_package_version TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS benchmark_datasets (
@@ -341,6 +353,12 @@ class BenchmarkSessionStore:
                     "gpu_driver_version": "TEXT",
                     "cuda_version": "TEXT",
                     "gpu_target": "TEXT",
+                    "mojogp_version": "TEXT",
+                    "mojo_package_version": "TEXT",
+                    "mojo_cli_version": "TEXT",
+                    "max_package_version": "TEXT",
+                    "accelerator_package_name": "TEXT",
+                    "accelerator_package_version": "TEXT",
                 },
             )
             self._ensure_columns(
@@ -835,8 +853,10 @@ class BenchmarkSessionStore:
                     commit_hash_short, git_clean, worktree_path, profiling_config_false,
                     profiling_probe_passed, jit_cache_dir, container_runtime,
                     container_image_tag, container_image_digest, container_image_id,
-                    gpu_name, gpu_total_vram_mb, gpu_driver_version, cuda_version, gpu_target
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    gpu_name, gpu_total_vram_mb, gpu_driver_version, cuda_version, gpu_target,
+                    mojogp_version, mojo_package_version, mojo_cli_version, max_package_version,
+                    accelerator_package_name, accelerator_package_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id) DO UPDATE SET
                     finished_at=excluded.finished_at,
                     branch_name=excluded.branch_name,
@@ -855,7 +875,13 @@ class BenchmarkSessionStore:
                     gpu_total_vram_mb=excluded.gpu_total_vram_mb,
                     gpu_driver_version=excluded.gpu_driver_version,
                     cuda_version=excluded.cuda_version,
-                    gpu_target=excluded.gpu_target
+                    gpu_target=excluded.gpu_target,
+                    mojogp_version=excluded.mojogp_version,
+                    mojo_package_version=excluded.mojo_package_version,
+                    mojo_cli_version=excluded.mojo_cli_version,
+                    max_package_version=excluded.max_package_version,
+                    accelerator_package_name=excluded.accelerator_package_name,
+                    accelerator_package_version=excluded.accelerator_package_version
                 """,
                 (
                     record.session_id,
@@ -878,6 +904,12 @@ class BenchmarkSessionStore:
                     record.gpu_driver_version,
                     record.cuda_version,
                     record.gpu_target,
+                    record.mojogp_version,
+                    record.mojo_package_version,
+                    record.mojo_cli_version,
+                    record.max_package_version,
+                    record.accelerator_package_name,
+                    record.accelerator_package_version,
                 ),
             )
 

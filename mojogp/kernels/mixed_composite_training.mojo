@@ -14,9 +14,9 @@ MixedCompositeProvider.num_gradient_params() = K.num_params() + total_cat_params
 and noise is appended by bbmm_unified as the last element.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt, log
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt, log
 
 from .constants import (
     float_dtype,
@@ -75,7 +75,7 @@ struct MixedCompositeTrainingResult(Movable):
     var has_alpha: Bool                   # Whether alpha contains valid data
     var alpha: HostBuffer[float_dtype]    # [n] K^{-1} @ (y - mean) for prediction (valid when has_alpha=True)
     
-    fn __init__(
+    def __init__(
         out self,
         var final_params: List[Float32],
         var cat_params: HostBuffer[float_dtype],
@@ -103,26 +103,26 @@ struct MixedCompositeTrainingResult(Movable):
         self.has_alpha = has_alpha
         self.alpha = alpha^
     
-    fn __moveinit__(out self, deinit other: Self):
-        self.final_params = other.final_params^
-        self.cat_params = other.cat_params^
-        self.noise = other.noise
-        self.mean = other.mean
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.n = other.n
-        self.num_kernel_params = other.num_kernel_params
-        self.num_cat_params = other.num_cat_params
-        self.has_alpha = other.has_alpha
-        self.alpha = other.alpha^
+    def __init__(out self, *, deinit move: Self):
+        self.final_params = move.final_params^
+        self.cat_params = move.cat_params^
+        self.noise = move.noise
+        self.mean = move.mean
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.n = move.n
+        self.num_kernel_params = move.num_kernel_params
+        self.num_cat_params = move.num_cat_params
+        self.has_alpha = move.has_alpha
+        self.alpha = move.alpha^
 
 
 # =============================================================================
 # Main Training Function
 # =============================================================================
 
-fn train_gp_mixed_composite[DIM: Int, K: ComposableKernel](
+def train_gp_mixed_composite[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     x_host_ptr: UnsafePointer[Float32, MutAnyOrigin],     # [n, DIM] continuous data on host
     c_host: HostBuffer[DType.int32],                       # [n * num_cat_vars] categorical indices
@@ -623,7 +623,7 @@ fn train_gp_mixed_composite[DIM: Int, K: ComposableKernel](
 # Helper Functions
 # =============================================================================
 
-fn _build_chain_rule_derivatives_composite(
+def _build_chain_rule_derivatives_composite(
     read raw_params: List[Float32],
     num_comp_params: Int,
     total_params: Int,
@@ -666,7 +666,7 @@ fn _build_chain_rule_derivatives_composite(
     return derivs^
 
 
-fn _extract_cat_params(
+def _extract_cat_params(
     read raw_params: List[Float32],
     num_comp_params: Int,
     total_cat_params: Int,
@@ -701,7 +701,7 @@ fn _extract_cat_params(
             offset += 1
 
 
-fn _num_params_for_variant(L: Int, cat_kernel_type: Int) -> Int:
+def _num_params_for_variant(L: Int, cat_kernel_type: Int) -> Int:
     """Return the number of parameters for a given variant and level count."""
     if cat_kernel_type == CAT_KERNEL_GD:
         return 1

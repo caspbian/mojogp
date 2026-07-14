@@ -3,14 +3,14 @@
 Provides preconditioned CG solver for linear systems (K + noise*I) @ x = b.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.primitives.warp import sum as warp_sum
-from gpu.sync import barrier
-from gpu.memory import AddressSpace, external_memory
-from gpu.globals import WARP_SIZE
-from memory import UnsafePointer, stack_allocation
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.primitives.warp import sum as warp_sum
+from std.gpu.sync import barrier
+from std.gpu.memory import AddressSpace, external_memory
+from std.gpu.globals import WARP_SIZE
+from std.memory import UnsafePointer, stack_allocation
+from std.math import sqrt
 
 alias float_dtype = DType.float32
 
@@ -19,7 +19,7 @@ alias float_dtype = DType.float32
 # CG Utility Kernels
 # =============================================================================
 
-fn kernel_dot_batched(
+def kernel_dot_batched(
     a_ptr: UnsafePointer[Float32, MutAnyOrigin],
     b_ptr: UnsafePointer[Float32, MutAnyOrigin],
     result_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -43,7 +43,7 @@ fn kernel_dot_batched(
     var warp_id = tid // WARP_SIZE      # 0-7
     var lane = tid % WARP_SIZE          # 0-31 within warp
     
-    if col >= UInt(num_cols):
+    if col >= Int(num_cols):
         return
     
     # Shared memory for per-warp partial sums (8 warps max)
@@ -51,13 +51,13 @@ fn kernel_dot_batched(
     var warp_sums = stack_allocation[NUM_WARPS, Float32, address_space = AddressSpace.SHARED]()
     
     # Column-major offset for this column
-    var col_offset = UInt(col) * UInt(n)
+    var col_offset = Int(col) * Int(n)
     
     # Each thread computes partial sum (stride by block size = 256)
     var sum_val = Float32(0.0)
     var idx = tid
     while idx < n:
-        sum_val += a_ptr[col_offset + UInt(idx)] * b_ptr[col_offset + UInt(idx)]
+        sum_val += a_ptr[col_offset + Int(idx)] * b_ptr[col_offset + Int(idx)]
         idx += num_threads
     
     # Intra-warp reduction (32 threads -> 1 value per warp)
@@ -83,7 +83,7 @@ fn kernel_dot_batched(
             result_ptr[col] = final_val
 
 
-fn kernel_axpy_batched(
+def kernel_axpy_batched(
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -98,14 +98,14 @@ fn kernel_axpy_batched(
     var row = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
     
-    if row >= UInt(n) or col >= UInt(num_cols):
+    if row >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(row)
+    var idx = Int(col) * Int(n) + Int(row)
     y_ptr[idx] += alpha_ptr[col] * x_ptr[idx]
 
 
-fn kernel_scale_add_batched(
+def kernel_scale_add_batched(
     beta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     p_ptr: UnsafePointer[Float32, MutAnyOrigin],
     r_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -120,10 +120,10 @@ fn kernel_scale_add_batched(
     var row = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
     
-    if row >= UInt(n) or col >= UInt(num_cols):
+    if row >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(row)
+    var idx = Int(col) * Int(n) + Int(row)
     var beta_val = beta_ptr[col]
     if beta_val == Float32(0.0) or beta_val != beta_val:
         p_ptr[idx] = r_ptr[idx]
@@ -135,7 +135,7 @@ fn kernel_scale_add_batched(
             p_ptr[idx] = r_ptr[idx] + beta_val * p_old
 
 
-fn kernel_cg_update_fused(
+def kernel_cg_update_fused(
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     p_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ap_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -159,10 +159,10 @@ fn kernel_cg_update_fused(
     var row = block_idx.x * block_dim.x + thread_idx.x
     var col = block_idx.y * block_dim.y + thread_idx.y
     
-    if row >= UInt(n) or col >= UInt(num_cols):
+    if row >= Int(n) or col >= Int(num_cols):
         return
     
-    var idx = UInt(col) * UInt(n) + UInt(row)
+    var idx = Int(col) * Int(n) + Int(row)
     var alpha_val = alpha_ptr[col]
 
     # Freeze broken columns instead of letting 0 * NaN or NaN * v corrupt x/r.
@@ -178,7 +178,7 @@ fn kernel_cg_update_fused(
     r_ptr[idx] -= alpha_val * ap_ptr[idx]
 
 
-fn kernel_compute_alpha(
+def kernel_compute_alpha(
     rs_old_ptr: UnsafePointer[Float32, MutAnyOrigin],
     pap_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -195,7 +195,7 @@ fn kernel_compute_alpha(
     """
     var col = block_idx.x * block_dim.x + thread_idx.x
     
-    if col >= UInt(num_cols):
+    if col >= Int(num_cols):
         return
     
     var rs_old = rs_old_ptr[col]
@@ -208,7 +208,7 @@ fn kernel_compute_alpha(
         alpha_ptr[col] = rs_old / pap
 
 
-fn kernel_beta_and_copy_fused(
+def kernel_beta_and_copy_fused(
     rz_old_ptr: UnsafePointer[Float32, MutAnyOrigin],
     rz_new_ptr: UnsafePointer[Float32, MutAnyOrigin],
     beta_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -225,7 +225,7 @@ fn kernel_beta_and_copy_fused(
     """
     var col = block_idx.x * block_dim.x + thread_idx.x
     
-    if col >= UInt(num_cols):
+    if col >= Int(num_cols):
         return
     
     # Compute beta = rz_new / rz_old
@@ -254,7 +254,7 @@ fn kernel_beta_and_copy_fused(
 # Preconditioning Kernels
 # =============================================================================
 
-fn kernel_init_zero_and_copy(
+def kernel_init_zero_and_copy(
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     r_ptr: UnsafePointer[Float32, MutAnyOrigin],
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -263,14 +263,14 @@ fn kernel_init_zero_and_copy(
     """Initialize x = 0 and r = y in one kernel."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     x_ptr[idx] = Float32(0.0)
     r_ptr[idx] = y_ptr[idx]
 
 
-fn kernel_copy(
+def kernel_copy(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     size: Int
@@ -278,13 +278,13 @@ fn kernel_copy(
     """Simple copy kernel: dst = src."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     dst_ptr[idx] = src_ptr[idx]
 
 
-fn kernel_fill_constant(
+def kernel_fill_constant(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     size: Int,
     value: Float32
@@ -292,13 +292,13 @@ fn kernel_fill_constant(
     """Fill buffer with constant value: dst[i] = value for all i."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     dst_ptr[idx] = value
 
 
-fn kernel_sum_reduce(
+def kernel_sum_reduce(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -337,7 +337,7 @@ fn kernel_sum_reduce(
             out_ptr[0] = val
 
 
-fn kernel_subtract_inplace(
+def kernel_subtract_inplace(
     a_ptr: UnsafePointer[Float32, MutAnyOrigin],
     b_ptr: UnsafePointer[Float32, MutAnyOrigin],
     size: Int
@@ -348,13 +348,13 @@ fn kernel_subtract_inplace(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     a_ptr[idx] -= b_ptr[idx]
 
 
-fn kernel_subtract_scalar(
+def kernel_subtract_scalar(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scalar: Float32,
@@ -366,12 +366,12 @@ fn kernel_subtract_scalar(
     Replaces CPU loop + H2D copy with a single GPU kernel launch.
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     out_ptr[idx] = in_ptr[idx] - scalar
 
 
-fn kernel_divide_column_by_scalar(
+def kernel_divide_column_by_scalar(
     mat_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scalar_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -386,15 +386,15 @@ fn kernel_divide_column_by_scalar(
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
     
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
     var s = scalar_ptr[col]
     if s != Float32(0.0):
-        mat_ptr[UInt(col) * UInt(n) + row] /= s
+        mat_ptr[Int(col) * Int(n) + row] /= s
 
 
-fn kernel_compute_diagonal_nonstationary(
+def kernel_compute_diagonal_nonstationary(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -419,7 +419,7 @@ fn kernel_compute_diagonal_nonstationary(
     alias KERNEL_TYPE_LINEAR = 6
     alias KERNEL_TYPE_POLYNOMIAL = 7
     
-    var x_row = x_ptr + UInt(i) * UInt(d)
+    var x_row = x_ptr + Int(i) * Int(d)
     
     var norm_sq = Float32(0.0)
     for j in range(d):
@@ -443,7 +443,7 @@ fn kernel_compute_diagonal_nonstationary(
 
 
 
-fn kernel_compute_residual_norms_sq(
+def kernel_compute_residual_norms_sq(
     residual_norms_sq: UnsafePointer[Float32, MutAnyOrigin],
     r: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -458,7 +458,7 @@ fn kernel_compute_residual_norms_sq(
     Launch: grid_dim=(num_cols,), block_dim=(256,)
     """
     var col = block_idx.x
-    if col >= UInt(num_cols):
+    if col >= Int(num_cols):
         return
     
     var tid = Int(thread_idx.x)         # 0-255
@@ -470,13 +470,13 @@ fn kernel_compute_residual_norms_sq(
     alias NUM_WARPS = 8
     var warp_sums = stack_allocation[NUM_WARPS, Float32, address_space = AddressSpace.SHARED]()
     
-    var col_offset = UInt(col) * UInt(n)
+    var col_offset = Int(col) * Int(n)
     
     # Each thread computes partial sum (stride by block size)
     var sum_sq = Float32(0.0)
     var idx = tid
     while idx < n:
-        var val = r[col_offset + UInt(idx)]
+        var val = r[col_offset + Int(idx)]
         sum_sq += val * val
         idx += num_threads
     
@@ -499,7 +499,7 @@ fn kernel_compute_residual_norms_sq(
             residual_norms_sq[col] = final_val
 
 
-fn kernel_compute_max_residual_norm(
+def kernel_compute_max_residual_norm(
     max_residual: UnsafePointer[Float32, MutAnyOrigin],
     residual_norms_sq: UnsafePointer[Float32, MutAnyOrigin],
     num_cols: Int,
@@ -516,7 +516,7 @@ fn kernel_compute_max_residual_norm(
     max_residual[0] = max_val
 
 
-fn kernel_compute_mean_residual_norm(
+def kernel_compute_mean_residual_norm(
     mean_residual: UnsafePointer[Float32, MutAnyOrigin],
     residual_norms_sq: UnsafePointer[Float32, MutAnyOrigin],
     num_cols: Int,
@@ -574,11 +574,11 @@ struct PreconditionerType(ImplicitlyCopyable):
     
     comptime NONE = PreconditionerType(0)
     
-    fn __eq__(self, other: Self) -> Bool:
-        return self._value == other._value
+    def __eq__(self, other: Self) -> Bool:
+        return self._value == move._value
     
-    fn __ne__(self, other: Self) -> Bool:
-        return self._value != other._value
+    def __ne__(self, other: Self) -> Bool:
+        return self._value != move._value
 
 
 # =============================================================================
@@ -599,7 +599,7 @@ from .dispatchers_forward import dispatch_forward_matvec as unified_dispatch_for
 from .kernel_params import KernelParams, make_rbf_params, make_matern_params, make_periodic_params, make_rq_params, make_linear_params, make_polynomial_params
 
 
-fn dispatch_forward_matvec(
+def dispatch_forward_matvec(
     ctx: DeviceContext,
     kernel_type: Int,
     use_ard: Bool,
@@ -615,7 +615,7 @@ fn dispatch_forward_matvec(
     noise: Float32,
     kernel_param1: Float32 = 1.0,  # period/alpha/variance/degree
     kernel_param2: Float32 = 0.0,  # polynomial offset
-    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    inv_ls_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
 ) raises:
     """Runtime dispatch to correct kernel matvec.
     
@@ -672,7 +672,7 @@ fn dispatch_forward_matvec(
     )
 
 
-fn pcg_solve(
+def pcg_solve(
     ctx: DeviceContext,
     kernel_type: Int,
     use_ard: Bool,
@@ -933,7 +933,7 @@ fn pcg_solve(
     )
 
 
-fn cg_solve(
+def cg_solve(
     ctx: DeviceContext,
     kernel_type: Int,
     use_ard: Bool,

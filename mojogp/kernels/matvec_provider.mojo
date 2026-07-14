@@ -6,9 +6,9 @@ allowing the same CG/Lanczos/training code to work with both:
 - Materialized (O(n²) memory): pre-compute K, use GEMM for K @ v
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.profiler import ProfileBlock
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from .profiler_compat import ProfileBlock
+from std.memory import UnsafePointer
 
 from .kernel_params import KernelParams
 from .constants import PROFILING
@@ -25,7 +25,7 @@ trait MatvecProvider:
     
     Any type implementing this trait can be used with generic CG/Lanczos algorithms.
     """
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -40,7 +40,7 @@ trait MatvecProvider:
         """
         ...
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -62,51 +62,51 @@ trait MatvecProvider:
         """
         ...
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return the number of data points n."""
         ...
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return the device context."""
         ...
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data."""
         ...
     
-    fn get_d(self) -> Int:
+    def get_d(self) -> Int:
         """Return input dimension."""
         ...
     
-    fn get_kernel_type(self) -> Int:
+    def get_kernel_type(self) -> Int:
         """Return kernel type constant."""
         ...
     
-    fn get_lengthscale(self) -> Float32:
+    def get_lengthscale(self) -> Float32:
         """Return lengthscale."""
         ...
     
-    fn get_outputscale(self) -> Float32:
+    def get_outputscale(self) -> Float32:
         """Return output scale."""
         ...
     
-    fn get_kernel_param1(self) -> Float32:
+    def get_kernel_param1(self) -> Float32:
         """Return kernel parameter 1."""
         ...
     
-    fn get_kernel_param2(self) -> Float32:
+    def get_kernel_param2(self) -> Float32:
         """Return kernel parameter 2."""
         ...
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance."""
         ...
     
-    fn get_diagonal(self) -> Float32:
+    def get_diagonal(self) -> Float32:
         """Return diagonal value (outputscale + noise for stationary kernels)."""
         ...
     
-    fn update_hyperparams(
+    def update_hyperparams(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -115,7 +115,7 @@ trait MatvecProvider:
         """Update hyperparameters. May trigger re-materialization."""
         ...
     
-    fn update_hyperparams_ard(
+    def update_hyperparams_ard(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
         outputscale: Float32,
@@ -130,7 +130,7 @@ trait MatvecProvider:
         """
         ...
     
-    fn gradient_matvec_ard(
+    def gradient_matvec_ard(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -149,7 +149,7 @@ trait MatvecProvider:
         """
         ...
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -160,25 +160,25 @@ trait MatvecProvider:
         """
         ...
     
-    fn get_use_ard(self) -> Bool:
+    def get_use_ard(self) -> Bool:
         """Return whether ARD is enabled (per-dimension lengthscales)."""
         ...
     
-    fn get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to ARD lengthscales on device [d].
         
         Returns null pointer if use_ard=False.
         """
         ...
 
-    fn get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to precomputed 1/ls[d] on device.
         
         Returns null pointer if use_ard=False.
         """
         ...
     
-    fn update_hyperparams_with_param1(
+    def update_hyperparams_with_param1(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -195,7 +195,7 @@ trait MatvecProvider:
         """
         ...
     
-    fn update_param1(mut self, param1: Float32):
+    def update_param1(mut self, param1: Float32):
         """Update only param1 (period/alpha) without changing other hyperparameters.
         
         Args:
@@ -203,7 +203,7 @@ trait MatvecProvider:
         """
         ...
 
-    fn update_param2(mut self, param2: Float32):
+    def update_param2(mut self, param2: Float32):
         """Update only param2 (offset for Polynomial) without changing other hyperparameters.
         
         Args:
@@ -224,10 +224,10 @@ struct ProviderType(ImplicitlyCopyable):
     alias MATRIX_FREE = ProviderType(0)
     alias MATERIALIZED = ProviderType(1)
     
-    fn __eq__(self, other: Self) -> Bool:
+    def __eq__(self, other: Self) -> Bool:
         return self._value == other._value
     
-    fn __ne__(self, other: Self) -> Bool:
+    def __ne__(self, other: Self) -> Bool:
         return self._value != other._value
 
 
@@ -256,7 +256,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
     var inv_ls_device: DeviceBuffer[float_dtype]  # [d] precomputed 1/ls[d]
     var _ard_buffer_allocated: Bool  # Track if ARD buffer was allocated
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -312,7 +312,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
             self.inv_ls_device = ctx.enqueue_create_buffer[float_dtype](1)
             self._ard_buffer_allocated = False
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -373,7 +373,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
                 )
             self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -534,7 +534,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         else:
             raise Error("Invalid param_index: " + String(param_index))
     
-    fn update_hyperparams(
+    def update_hyperparams(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -551,7 +551,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         self.outputscale = outputscale
         self.noise = noise
     
-    fn update_hyperparams_with_param1(
+    def update_hyperparams_with_param1(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -571,7 +571,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         self.noise = noise
         self.kernel_param1 = param1
     
-    fn update_param1(mut self, param1: Float32):
+    def update_param1(mut self, param1: Float32):
         """Update only param1 (period/alpha) without changing other hyperparameters.
         
         Args:
@@ -579,7 +579,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         """
         self.kernel_param1 = param1
 
-    fn update_param2(mut self, param2: Float32):
+    def update_param2(mut self, param2: Float32):
         """Update only param2 (offset for Polynomial) without changing other hyperparameters.
         
         Args:
@@ -587,11 +587,11 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         """
         self.kernel_param2 = param2
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance."""
         return self.noise
     
-    fn get_diagonal(self) -> Float32:
+    def get_diagonal(self) -> Float32:
         """Return diagonal value (outputscale + noise for stationary kernels).
         
         Returns:
@@ -599,43 +599,43 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         """
         return self.outputscale + self.noise
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return the number of data points n."""
         return self.n
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return the device context."""
         return self.ctx
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data."""
         return self.x_ptr
     
-    fn get_d(self) -> Int:
+    def get_d(self) -> Int:
         """Return input dimension."""
         return self.d
     
-    fn get_kernel_type(self) -> Int:
+    def get_kernel_type(self) -> Int:
         """Return kernel type constant."""
         return self.kernel_type
     
-    fn get_lengthscale(self) -> Float32:
+    def get_lengthscale(self) -> Float32:
         """Return lengthscale."""
         return self.lengthscale
     
-    fn get_outputscale(self) -> Float32:
+    def get_outputscale(self) -> Float32:
         """Return output scale."""
         return self.outputscale
     
-    fn get_kernel_param1(self) -> Float32:
+    def get_kernel_param1(self) -> Float32:
         """Return kernel parameter 1."""
         return self.kernel_param1
     
-    fn get_kernel_param2(self) -> Float32:
+    def get_kernel_param2(self) -> Float32:
         """Return kernel parameter 2."""
         return self.kernel_param2
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -666,7 +666,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
     # ARD-specific methods
     # =========================================================================
     
-    fn gradient_matvec_ard(
+    def gradient_matvec_ard(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -744,7 +744,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         if sync:
             self.ctx.synchronize()
     
-    fn update_hyperparams_ard(
+    def update_hyperparams_ard(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
         outputscale: Float32,
@@ -768,7 +768,7 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         self.outputscale = outputscale
         self.noise = noise
     
-    fn set_lengthscales_device(
+    def set_lengthscales_device(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -789,15 +789,15 @@ struct MatrixFreeProvider(MatvecProvider, Movable):
         self.ctx.enqueue_copy(dst_buf=self.inv_ls_device, src_buf=inv_ls_host_buf)
         self.ctx.synchronize()
     
-    fn get_use_ard(self) -> Bool:
+    def get_use_ard(self) -> Bool:
         """Return whether ARD is enabled."""
         return self.use_ard
     
-    fn get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to ARD lengthscales [d] on device."""
         return self.lengthscales_device.unsafe_ptr()
 
-    fn get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to precomputed 1/ls[d] on device."""
         return self.inv_ls_device.unsafe_ptr()
 
@@ -832,7 +832,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
     var lengthscales_device: DeviceBuffer[float_dtype]
     var inv_ls_device: DeviceBuffer[float_dtype]  # [d] precomputed 1/ls[d]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         x_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -888,7 +888,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         # Materialize K
         self._materialize_kernel()
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -928,7 +928,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
             )
             self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1108,7 +1108,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         else:
             raise Error("Invalid param_index: " + String(param_index))
     
-    fn gradient_matvec_ard(
+    def gradient_matvec_ard(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1186,7 +1186,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         if sync:
             self.ctx.synchronize()
     
-    fn update_hyperparams(
+    def update_hyperparams(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -1204,7 +1204,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         self.noise = noise
         self._materialize_kernel()
     
-    fn update_hyperparams_with_param1(
+    def update_hyperparams_with_param1(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -1225,7 +1225,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         self.kernel_param1 = param1
         self._materialize_kernel()
     
-    fn update_param1(mut self, param1: Float32):
+    def update_param1(mut self, param1: Float32):
         """Update only param1 (period/alpha) and re-materialize K.
         
         Args:
@@ -1233,7 +1233,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         """
         self.kernel_param1 = param1
 
-    fn update_param2(mut self, param2: Float32):
+    def update_param2(mut self, param2: Float32):
         """Update only param2 (offset for Polynomial) without changing other hyperparameters.
         
         Args:
@@ -1241,7 +1241,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         """
         self.kernel_param2 = param2
     
-    fn update_hyperparams_ard(
+    def update_hyperparams_ard(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
         outputscale: Float32,
@@ -1271,7 +1271,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         self.noise = noise
         self._materialize_kernel()
     
-    fn set_lengthscales_device(
+    def set_lengthscales_device(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -1291,19 +1291,19 @@ struct MaterializedProvider(MatvecProvider, Movable):
         self.ctx.enqueue_copy(dst_buf=self.inv_ls_device, src_buf=inv_ls_host_buf)
         self.ctx.synchronize()
     
-    fn get_use_ard(self) -> Bool:
+    def get_use_ard(self) -> Bool:
         """Return whether ARD is enabled."""
         return self.use_ard
     
-    fn get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_lengthscales_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to ARD lengthscales [d] on device."""
         return self.lengthscales_device.unsafe_ptr()
 
-    fn get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_inv_ls_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to precomputed 1/ls[d] on device."""
         return self.inv_ls_device.unsafe_ptr()
     
-    fn _materialize_kernel(mut self) raises:
+    def _materialize_kernel(mut self) raises:
         """Compute and cache K[i,j] = k(x[i], x[j]) for all i,j."""
         from .kernel_materialization import materialize_kernel_matrix
         from .kernel_params import (
@@ -1338,7 +1338,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         if self.use_ard:
             inv_ls_p_mat = self.inv_ls_device.unsafe_ptr()
         else:
-            inv_ls_p_mat = UnsafePointer[Float32, MutAnyOrigin]()
+            inv_ls_p_mat = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
         if self.kernel_type == KERNEL_TYPE_RBF:
             params = make_rbf_params(
                 self.outputscale, self.lengthscale, ls_ptr, inv_ls_p_mat, is_ard=self.use_ard
@@ -1389,11 +1389,11 @@ struct MaterializedProvider(MatvecProvider, Movable):
         
         self.is_materialized = True
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance."""
         return self.noise
     
-    fn get_diagonal(self) -> Float32:
+    def get_diagonal(self) -> Float32:
         """Return diagonal value.
         
         Returns:
@@ -1401,7 +1401,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         """
         return self.outputscale + self.noise
     
-    fn get_kernel_matrix(self) -> DeviceBuffer[float_dtype]:
+    def get_kernel_matrix(self) -> DeviceBuffer[float_dtype]:
         """Return the materialized kernel matrix (for variance computation).
         
         Returns:
@@ -1409,7 +1409,7 @@ struct MaterializedProvider(MatvecProvider, Movable):
         """
         return self.K_device
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -1427,38 +1427,38 @@ struct MaterializedProvider(MatvecProvider, Movable):
         )
         self.ctx.synchronize()
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return the number of data points n."""
         return self.n
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return the device context."""
         return self.ctx
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data."""
         return self.x_ptr
     
-    fn get_d(self) -> Int:
+    def get_d(self) -> Int:
         """Return input dimension."""
         return self.d
     
-    fn get_kernel_type(self) -> Int:
+    def get_kernel_type(self) -> Int:
         """Return kernel type constant."""
         return self.kernel_type
     
-    fn get_lengthscale(self) -> Float32:
+    def get_lengthscale(self) -> Float32:
         """Return lengthscale."""
         return self.lengthscale
     
-    fn get_outputscale(self) -> Float32:
+    def get_outputscale(self) -> Float32:
         """Return output scale."""
         return self.outputscale
     
-    fn get_kernel_param1(self) -> Float32:
+    def get_kernel_param1(self) -> Float32:
         """Return kernel parameter 1."""
         return self.kernel_param1
     
-    fn get_kernel_param2(self) -> Float32:
+    def get_kernel_param2(self) -> Float32:
         """Return kernel parameter 2."""
         return self.kernel_param2

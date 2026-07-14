@@ -4,9 +4,9 @@ Provides helper functions for Adam optimizer updates, gradient clipping,
 and GPU warmup used by the main training loops.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt
 
 from .training_types import (
     float_dtype,
@@ -20,7 +20,7 @@ from .training_types import (
 from .utils import softplus, inv_softplus, softplus_derivative
 
 
-fn compute_cosine_lr(lr_max: Float32, iteration: Int, total_iterations: Int) -> Float32:
+def compute_cosine_lr(lr_max: Float32, iteration: Int, total_iterations: Int) -> Float32:
     """Compute cosine annealing learning rate.
 
     Implements the cosine annealing schedule:
@@ -46,7 +46,7 @@ fn compute_cosine_lr(lr_max: Float32, iteration: Int, total_iterations: Int) -> 
     Returns:
         Scheduled learning rate for the given iteration.
     """
-    from math import cos
+    from std.math import cos
 
     var lr_min = lr_max / Float32(20.0)
     alias pi = Float32(3.14159265358979)
@@ -55,7 +55,7 @@ fn compute_cosine_lr(lr_max: Float32, iteration: Int, total_iterations: Int) -> 
     return lr_min + Float32(0.5) * (lr_max - lr_min) * (Float32(1.0) + cosine_val)
 
 
-fn compute_dynamic_cg_tol(base_tol: Float32, iteration: Int, total_iterations: Int) -> Float32:
+def compute_dynamic_cg_tol(base_tol: Float32, iteration: Int, total_iterations: Int) -> Float32:
     """Compute dynamic CG tolerance: tighter early, looser late.
 
     Early training iterations benefit from more accurate CG solves because
@@ -89,7 +89,7 @@ fn compute_dynamic_cg_tol(base_tol: Float32, iteration: Int, total_iterations: I
 
 
 # Helper for pow since it's not in math module
-fn pow_float32(base: Float32, exp: Int) -> Float32:
+def pow_float32(base: Float32, exp: Int) -> Float32:
     """Compute base^exp for integer exponent using exponentiation by squaring.
 
     O(log exp) multiplications instead of O(exp).
@@ -110,7 +110,7 @@ fn pow_float32(base: Float32, exp: Int) -> Float32:
 
 
 # Helper for gradient clipping and NaN protection
-fn clip_gradient(grad: Float32, max_grad: Float32 = 100.0) -> Float32:
+def clip_gradient(grad: Float32, max_grad: Float32 = 100.0) -> Float32:
     """Clip gradient to prevent explosion and handle NaN/Inf.
     
     Args:
@@ -138,7 +138,7 @@ fn clip_gradient(grad: Float32, max_grad: Float32 = 100.0) -> Float32:
     return grad
 
 
-fn adam_update_generic(
+def adam_update_generic(
     read state: AdamStateGeneric,
     read gradients: List[Float32],  # [N+1] gradients (N kernel + noise)
     read raw_params: List[Float32],  # [N+1] raw parameters
@@ -211,7 +211,7 @@ fn adam_update_generic(
     return AdamUpdateResultGeneric(new_state^, new_raw_params^)
 
 
-fn adam_update_state_inplace(
+def adam_update_state_inplace(
     var state: AdamStateGeneric,
     read gradients: List[Float32],
     read raw_params: List[Float32],
@@ -238,7 +238,7 @@ fn adam_update_state_inplace(
     return state^
 
 
-fn adam_update_state_inplace_custom(
+def adam_update_state_inplace_custom(
     var state: AdamStateGeneric,
     read gradients: List[Float32],
     read raw_params: List[Float32],
@@ -280,7 +280,7 @@ fn adam_update_state_inplace_custom(
     return state^
 
 
-fn adam_update_params(
+def adam_update_params(
     read state: AdamStateGeneric,
     read gradients: List[Float32],
     read raw_params: List[Float32],
@@ -315,7 +315,7 @@ fn adam_update_params(
     return new_raw_params^
 
 
-fn adam_update(
+def adam_update(
     state: AdamState,
     grad_ls: Float32,
     grad_noise: Float32,
@@ -428,7 +428,7 @@ fn adam_update(
     return AdamUpdateResult(new_state, new_raw_ls, new_raw_noise, new_raw_os, new_raw_param1, new_raw_param2)
 
 
-fn adam_update_ard(
+def adam_update_ard(
     read state: AdamStateARD,
     read grad_lengthscales: List[Float32],  # [dim]
     grad_noise: Float32,
@@ -535,7 +535,7 @@ fn adam_update_ard(
 # Training Loop
 # =============================================================================
 
-fn _warmup_gpu_kernels(ctx: DeviceContext) raises:
+def _warmup_gpu_kernels(ctx: DeviceContext) raises:
     """Warmup GPU kernels to avoid cold start in first training iteration.
     
     This pre-loads:
@@ -544,10 +544,9 @@ fn _warmup_gpu_kernels(ctx: DeviceContext) raises:
     
     Skips warmup if PyTorch is already imported (i.e., warmup already done).
     """
-    from python import Python
-    from buffer import NDBuffer
-    from linalg.matmul import matmul as max_matmul
-    from collections import Optional
+    from std.python import Python
+    from .layout_tensor_compat import make_f32_2d_tensor
+    from linalg.matmul.vendor.blas import matmul as blas_matmul
     
     # Check if PyTorch is already imported (skip warmup if so)
     var sys = Python.import_module("sys")
@@ -578,10 +577,10 @@ fn _warmup_gpu_kernels(ctx: DeviceContext) raises:
     ctx.enqueue_copy(dst_buf=C_device, src_buf=C_host)
     ctx.synchronize()
     
-    var A_ndbuf = NDBuffer[DType.float32, 2](A_device.unsafe_ptr(), (warmup_size, warmup_size))
-    var B_ndbuf = NDBuffer[DType.float32, 2](B_device.unsafe_ptr(), (warmup_size, warmup_size))
-    var C_ndbuf = NDBuffer[DType.float32, 2](C_device.unsafe_ptr(), (warmup_size, warmup_size))
+    var A_ndbuf = make_f32_2d_tensor(A_device.unsafe_ptr(), warmup_size, warmup_size)
+    var B_ndbuf = make_f32_2d_tensor(B_device.unsafe_ptr(), warmup_size, warmup_size)
+    var C_ndbuf = make_f32_2d_tensor(C_device.unsafe_ptr(), warmup_size, warmup_size)
     
     var opt_ctx = Optional[DeviceContext](ctx)
-    max_matmul[transpose_b=True, target="gpu"](C_ndbuf, A_ndbuf, B_ndbuf, opt_ctx)
+    blas_matmul[use_tf32=False](ctx, C_ndbuf, A_ndbuf, B_ndbuf, c_row_major=True, transpose_b=True)
     ctx.synchronize()

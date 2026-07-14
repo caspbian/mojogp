@@ -12,10 +12,10 @@ This file is parameterized by [DIM, K: ComposableKernel] and is imported
 by JIT-generated code, NOT by static .so bindings.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from memory.unsafe_pointer import alloc
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.memory.unsafe_pointer import alloc
 
 from .constants import float_dtype
 from .gradient_provider import GradientProvider
@@ -24,16 +24,16 @@ from .composable_kernel import ComposableKernel
 
 
 # GPU kernels for LMC accumulation (reused from lmc_provider.mojo)
-fn kernel_zero_buffer(
+def kernel_zero_buffer(
     buf: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
 ) -> None:
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         buf[i] = Float32(0.0)
 
 
-fn kernel_lmc_composite_accumulate(
+def kernel_lmc_composite_accumulate(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -47,7 +47,7 @@ fn kernel_lmc_composite_accumulate(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var nT = n * T
-    if idx < UInt(nT):
+    if idx < Int(nT):
         var t_out = Int(idx) // n
         var i = Int(idx) % n
         var acc = Float32(0.0)
@@ -56,7 +56,7 @@ fn kernel_lmc_composite_accumulate(
         out_ptr[t_out * n + i] += acc
 
 
-fn kernel_lmc_composite_add_noise(
+def kernel_lmc_composite_add_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -66,12 +66,12 @@ fn kernel_lmc_composite_add_noise(
     """Add per-task noise: out[t*n + i] += noise[t] * v[t*n + i]."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var nT = n * T
-    if idx < UInt(nT):
+    if idx < Int(nT):
         var t = Int(idx) // n
         out_ptr[Int(idx)] += noise_ptr[t] * v_ptr[Int(idx)]
 
 
-fn kernel_lmc_composite_extract_diagonal(
+def kernel_lmc_composite_extract_diagonal(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -83,7 +83,7 @@ fn kernel_lmc_composite_extract_diagonal(
     """Extract diagonal of full LMC kernel: diag[t*n+i] = sum_s A_s[t,t] * K_X_s[i,i] + noise[t]."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var nT = n * T
-    if idx < UInt(nT):
+    if idx < Int(nT):
         var t = Int(idx) // n
         var i = Int(idx) % n
         var val = noise_ptr[t]
@@ -133,7 +133,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
     var ctx: DeviceContext
     var temp_kx_v: DeviceBuffer[float_dtype]     # [n * T] workspace
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         num_latents: Int,
@@ -180,27 +180,27 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         
         ctx.synchronize()
     
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self._providers_ptr = other._providers_ptr
-        self.num_latents = other.num_latents
-        self._param_offsets = other._param_offsets
-        self._total_gradient_params = other._total_gradient_params
-        self.A_all_host = other.A_all_host^
-        self.A_all_device = other.A_all_device^
-        self.noise_host = other.noise_host^
-        self.noise_device = other.noise_device^
-        self._kx_diag_device = other._kx_diag_device^
-        self.n_data = other.n_data
-        self.num_tasks = other.num_tasks
-        self.ctx = other.ctx^
-        self.temp_kx_v = other.temp_kx_v^
+        self._providers_ptr = move._providers_ptr
+        self.num_latents = move.num_latents
+        self._param_offsets = move._param_offsets
+        self._total_gradient_params = move._total_gradient_params
+        self.A_all_host = move.A_all_host^
+        self.A_all_device = move.A_all_device^
+        self.noise_host = move.noise_host^
+        self.noise_device = move.noise_device^
+        self._kx_diag_device = move._kx_diag_device^
+        self.n_data = move.n_data
+        self.num_tasks = move.num_tasks
+        self.ctx = move.ctx^
+        self.temp_kx_v = move.temp_kx_v^
         # Nullify source pointers
-        other._providers_ptr = UnsafePointer[MaterializedCompositeProvider[DIM, K], MutAnyOrigin]()
-        other._param_offsets = UnsafePointer[Int, MutAnyOrigin]()
-        other.num_latents = 0
+        move._providers_ptr = UnsafePointer[MaterializedCompositeProvider[DIM, K], MutAnyOrigin]()
+        move._param_offsets = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling()
+        move.num_latents = 0
     
-    fn __del__(deinit self):
+    def __del__(deinit self):
         """Clean up manually allocated memory."""
         if self._providers_ptr:
             for s in range(self.num_latents):
@@ -213,7 +213,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
     # Construction helpers
     # =========================================================================
     
-    fn add_latent(
+    def add_latent(
         mut self,
         latent_index: Int,
         var provider: MaterializedCompositeProvider[DIM, K],
@@ -237,12 +237,12 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         for i in range(TT):
             self.A_all_host.unsafe_ptr()[offset + i] = A_host_ptr[i]
     
-    fn sync_A_to_device(self) raises:
+    def sync_A_to_device(self) raises:
         """Copy all A_s matrices from host to device."""
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
+    def update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
         """Update A_s matrix for latent s and sync to device."""
         var TT = self.num_tasks * self.num_tasks
         var offset = latent_index * TT
@@ -251,7 +251,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
+    def update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
         """Update per-task noise and sync to device."""
         for t in range(self.num_tasks):
             self.noise_host.unsafe_ptr()[t] = noise_host_buf.unsafe_ptr()[t]
@@ -262,22 +262,22 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
     # Internal helpers
     # =========================================================================
     
-    fn _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
+    def _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
         """Map global param_index to (latent_index, local_param_index)."""
         for s in range(self.num_latents):
             if param_index < self._param_offsets[s + 1]:
                 return (s, param_index - self._param_offsets[s])
         return (self.num_latents - 1, 0)
     
-    fn get_num_params_per_latent(self) -> Int:
+    def get_num_params_per_latent(self) -> Int:
         """Return number of gradient parameters per latent."""
         return K.num_params()
     
-    fn get_param_offset(self, latent_index: Int) -> Int:
+    def get_param_offset(self, latent_index: Int) -> Int:
         """Return the global param offset for a given latent."""
         return self._param_offsets[latent_index]
     
-    fn _compute_kx_v_all_tasks_for_latent(
+    def _compute_kx_v_all_tasks_for_latent(
         self,
         latent_index: Int,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -296,7 +296,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         var nT = n * self.num_tasks
         
         # Point directly into the column's task-blocked data
-        var v_col_ptr = v_ptr.offset(col * nT)
+        var v_col_ptr = ((v_ptr) + (col * nT))
         
         # Single batched call with num_cols=T
         if use_gradient:
@@ -314,7 +314,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
     # GradientProvider Trait Implementation
     # =========================================================================
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -330,7 +330,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         for c in range(num_cols):
             # Zero output
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT), nT,
+                ((out_ptr) + (c * nT)), nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             
@@ -338,7 +338,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
             for s in range(self.num_latents):
                 self._compute_kx_v_all_tasks_for_latent(s, v_ptr, c)
                 self.ctx.enqueue_function[kernel_lmc_composite_accumulate](
-                    out_ptr.offset(c * nT),
+                    ((out_ptr) + (c * nT)),
                     self.temp_kx_v.unsafe_ptr(),
                     self.A_all_device.unsafe_ptr(),
                     n, num_t, s * num_t * num_t,
@@ -347,8 +347,8 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
             
             # Add noise
             self.ctx.enqueue_function[kernel_lmc_composite_add_noise](
-                out_ptr.offset(c * nT),
-                v_ptr.offset(c * nT),
+                ((out_ptr) + (c * nT)),
+                ((v_ptr) + (c * nT)),
                 self.noise_device.unsafe_ptr(),
                 n, num_t,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
@@ -356,7 +356,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         
         self.ctx.synchronize()
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -378,7 +378,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         for c in range(num_cols):
             # Zero output
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT), nT,
+                ((out_ptr) + (c * nT)), nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             
@@ -387,7 +387,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
             
             # Accumulate with A_s weighting
             self.ctx.enqueue_function[kernel_lmc_composite_accumulate](
-                out_ptr.offset(c * nT),
+                ((out_ptr) + (c * nT)),
                 self.temp_kx_v.unsafe_ptr(),
                 self.A_all_device.unsafe_ptr(),
                 n, num_t, s * num_t * num_t,
@@ -397,7 +397,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         if sync:
             self.ctx.synchronize()
     
-    fn gradient_matvec_ard(
+    def gradient_matvec_ard(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -409,7 +409,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         # Composite kernels don't have a separate ARD path; all params go through gradient_matvec
         self.gradient_matvec(out_ptr, v_ptr, num_cols, dim_index, sync)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -422,7 +422,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         # Get per-latent diagonals
         for s in range(self.num_latents):
             self._providers_ptr[s].extract_diagonal(
-                self._kx_diag_device.unsafe_ptr().offset(s * n)
+                ((self._kx_diag_device.unsafe_ptr()) + (s * n))
             )
         
         # Combine: diag[t*n+i] = sum_s A_s[t,t] * K_X_s[i,i] + noise[t]
@@ -437,19 +437,19 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         )
         self.ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Total number of gradient parameters across all latents."""
         return self._total_gradient_params
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return nT (total dimension of the system)."""
         return self.n_data * self.num_tasks
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return GPU device context."""
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return minimum per-task noise (for preconditioner construction)."""
         var min_noise = self.noise_host.unsafe_ptr()[0]
         for t in range(1, self.num_tasks):
@@ -457,7 +457,7 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
                 min_noise = self.noise_host.unsafe_ptr()[t]
         return min_noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return max diagonal value (for preconditioner construction).
         
         For composite kernels, the diagonal depends on the kernel structure.
@@ -473,16 +473,16 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
                 max_val = diag_t
         return max_val
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data from first latent's provider."""
         return self._providers_ptr[0].get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Composite LMC does not support fused gradients (composite kernels have
         their own gradient dispatch mechanism)."""
         return False
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -491,10 +491,10 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
         """Not supported for composite LMC."""
         raise Error("fused_gradient_matvec not supported for MaterializedLMCCompositeGradientAdapter")
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -507,6 +507,6 @@ struct MaterializedLMCCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gr
     # LMC-specific accessors (used by training loop)
     # =========================================================================
     
-    fn get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MaterializedCompositeProvider[DIM, K]]:
+    def get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MaterializedCompositeProvider[DIM, K]]:
         """Get pointer to a base MaterializedCompositeProvider."""
         return self._providers_ptr + latent_index

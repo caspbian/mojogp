@@ -23,7 +23,7 @@ alias KERNEL_TYPE_MATERN52 = 2
 alias KERNEL_TYPE_MATERN12 = 3
 
 
-fn mock_rbf_matvec(x: Float32, use_ard: Bool) -> Float32:
+def mock_rbf_matvec(x: Float32, use_ard: Bool) -> Float32:
     """Mock RBF matvec for testing dispatch."""
     if use_ard:
         return x * 2.0  # ARD version
@@ -31,7 +31,7 @@ fn mock_rbf_matvec(x: Float32, use_ard: Bool) -> Float32:
         return x * 1.0  # Isotropic version
 
 
-fn mock_matern_matvec(x: Float32, use_ard: Bool, nu: Float32) -> Float32:
+def mock_matern_matvec(x: Float32, use_ard: Bool, nu: Float32) -> Float32:
     """Mock Matérn matvec for testing dispatch."""
     if use_ard:
         return x * nu * 2.0  # ARD version
@@ -39,7 +39,7 @@ fn mock_matern_matvec(x: Float32, use_ard: Bool, nu: Float32) -> Float32:
         return x * nu * 1.0  # Isotropic version
 
 
-fn dispatch_matvec(kernel_type: Int, use_ard: Bool, x: Float32) -> Float32:
+def dispatch_matvec(kernel_type: Int, use_ard: Bool, x: Float32) -> Float32:
     """Runtime dispatch to correct kernel - testing if/elif pattern."""
     if kernel_type == KERNEL_TYPE_RBF:
         return mock_rbf_matvec(x, use_ard)
@@ -54,7 +54,7 @@ fn dispatch_matvec(kernel_type: Int, use_ard: Bool, x: Float32) -> Float32:
         return 0.0
 
 
-fn test_runtime_dispatch() -> Bool:
+def test_runtime_dispatch() -> Bool:
     """Test runtime dispatch with if/elif."""
     print("Test 1: Runtime dispatch with if/elif...")
 
@@ -109,7 +109,7 @@ struct CGResult(Copyable):
     var converged: Bool
 
 
-fn mock_cg_solve(b: Float32, max_iter: Int, tol: Float32) -> CGResult:
+def mock_cg_solve(b: Float32, max_iter: Int, tol: Float32) -> CGResult:
     """Mock CG solver returning a struct."""
     # Simulate CG iterations
     var x = Float32(0.0)
@@ -132,7 +132,7 @@ fn mock_cg_solve(b: Float32, max_iter: Int, tol: Float32) -> CGResult:
     )
 
 
-fn test_struct_return_type() -> Bool:
+def test_struct_return_type() -> Bool:
     """Test struct-based return types."""
     print("Test 2: Struct-based return types...")
 
@@ -171,7 +171,7 @@ fn test_struct_return_type() -> Bool:
 # Test 3: Parameter Extraction from Pointers
 # =============================================================================
 
-fn test_parameter_extraction() -> Bool:
+def test_parameter_extraction() -> Bool:
     """Test parameter extraction from pointers."""
     print("Test 3: Parameter extraction from pointers...")
 
@@ -217,7 +217,7 @@ fn test_parameter_extraction() -> Bool:
 # Test 4: Optional Parameters with Default Values
 # =============================================================================
 
-fn cg_with_options(
+def cg_with_options(
     b: Float32,
     max_iter: Int = 1000,
     tol: Float32 = 1e-6,
@@ -238,7 +238,7 @@ fn cg_with_options(
     )
 
 
-fn test_optional_parameters() -> Bool:
+def test_optional_parameters() -> Bool:
     """Test optional parameters with default values."""
     print("Test 4: Optional parameters with default values...")
 
@@ -268,7 +268,7 @@ fn test_optional_parameters() -> Bool:
 # Test 5: Error Handling with raises
 # =============================================================================
 
-fn cg_with_error_handling(
+def cg_with_error_handling(
     kernel_type: Int,
     max_iter: Int
 ) raises -> CGResult:
@@ -291,7 +291,7 @@ fn cg_with_error_handling(
     )
 
 
-fn test_error_handling() -> Bool:
+def test_error_handling() -> Bool:
     """Test error handling with raises."""
     print("Test 5: Error handling with raises...")
 
@@ -353,11 +353,11 @@ struct PreconditionerType(ImplicitlyCopyable):
     comptime JACOBI = PreconditionerType(1)
     comptime BLOCK_JACOBI = PreconditionerType(2)
 
-    fn __eq__(self, other: Self) -> Bool:
+    def __eq__(self, other: Self) -> Bool:
         return self._value == other._value
 
 
-fn mock_full_cg_solve(
+def mock_full_cg_solve(
     kernel_type: Int,
     use_ard: Bool,
     b: Float32,
@@ -396,7 +396,7 @@ fn mock_full_cg_solve(
     )
 
 
-fn test_combined_patterns() -> Bool:
+def test_combined_patterns() -> Bool:
     """Test combining all patterns in a mock CG solver."""
     print("Test 6: Combined patterns - Mock CG solver...")
 
@@ -451,7 +451,7 @@ fn test_combined_patterns() -> Bool:
 # Main
 # =============================================================================
 
-fn main():
+def main():
     print("=" * 60)
     print("Mojo CG Solver Design Pattern Tests")
     print("=" * 60)

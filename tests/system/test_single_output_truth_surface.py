@@ -32,124 +32,66 @@ from tests.shared.benchmarking.report import print_result, save_system_result
 # Format: (kernel, n_train, n_test, d, data_type, noise_level, method)
 
 MINIMAL_CONFIGS = [
-    # Quick end-to-end validation
-    ("rbf", 200, 50, 5, "gp_prior", "medium", "auto"),
-    ("matern52", 200, 50, 5, "gp_prior", "medium", "auto"),
-    ("rbf", 200, 50, 5, "smooth", "medium", "auto"),
+    ("rbf", 2000, 200, 5, "gp_prior", "medium", "auto"),
+    ("matern52", 2000, 200, 5, "gp_prior", "medium", "auto"),
+    ("rbf", 2000, 200, 5, "smooth", "medium", "auto"),
 ]
 
 MODERATE_CONFIGS = MINIMAL_CONFIGS + [
-    ("matern32", 200, 50, 5, "gp_prior", "medium", "auto"),
-    ("matern12", 200, 50, 5, "gp_prior", "medium", "auto"),
-    ("periodic", 200, 50, 3, "periodic_signal", "medium", "auto"),
-    ("rq", 200, 50, 5, "gp_prior", "medium", "auto"),
-    ("linear", 200, 50, 5, "linear", "medium", "auto"),
+    ("matern32", 2000, 200, 5, "gp_prior", "medium", "auto"),
+    ("matern12", 2000, 200, 5, "gp_prior", "medium", "auto"),
+    ("periodic", 2000, 200, 3, "periodic_signal", "medium", "auto"),
+    ("rq", 2000, 200, 5, "gp_prior", "medium", "auto"),
+    ("linear", 2000, 200, 5, "linear", "medium", "auto"),
     # Noise stress tests
-    ("rbf", 300, 50, 5, "gp_prior", "low", "auto"),
-    ("rbf", 300, 50, 5, "gp_prior", "high", "auto"),
-    ("rbf", 300, 50, 5, "gp_prior", "very_high", "auto"),
+    ("rbf", 2000, 200, 5, "gp_prior", "low", "auto"),
+    ("rbf", 2000, 200, 5, "gp_prior", "high", "auto"),
+    ("rbf", 2000, 200, 5, "gp_prior", "very_high", "auto"),
     # Method comparison
-    ("rbf", 200, 50, 5, "gp_prior", "medium", "materialized"),
-    ("rbf", 200, 50, 5, "gp_prior", "medium", "matrix_free"),
+    ("rbf", 2000, 200, 5, "gp_prior", "medium", "materialized"),
+    ("rbf", 2000, 200, 5, "gp_prior", "medium", "matrix_free"),
     # Dimension scaling
-    ("rbf", 300, 50, 2, "gp_prior", "medium", "auto"),
-    ("rbf", 300, 50, 10, "gp_prior", "medium", "auto"),
+    ("rbf", 2000, 200, 2, "gp_prior", "medium", "auto"),
+    ("rbf", 2000, 200, 10, "gp_prior", "medium", "auto"),
 ]
 
 FULL_CONFIGS = MODERATE_CONFIGS + [
     # ============================================================
-    # ALL 8 KERNELS at standard size (n=500, d=5)
+    # ALL 8 KERNELS at standard size
     # ============================================================
-    ("rbf", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("matern12", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("matern32", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("matern52", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("periodic", 500, 100, 3, "periodic_signal", "medium", "auto"),
-    ("rq", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("linear", 500, 100, 5, "linear", "medium", "auto"),
-    ("polynomial", 500, 100, 5, "polynomial", "medium", "auto"),
-    # ============================================================
-    # ALL 8 KERNELS x BOTH METHODS (materialized + matrix_free)
-    # ============================================================
-    ("rbf", 300, 50, 5, "gp_prior", "medium", "materialized"),
-    ("rbf", 300, 50, 5, "gp_prior", "medium", "matrix_free"),
-    ("matern12", 300, 50, 5, "gp_prior", "medium", "materialized"),
-    ("matern12", 300, 50, 5, "gp_prior", "medium", "matrix_free"),
-    ("matern32", 300, 50, 5, "gp_prior", "medium", "materialized"),
-    ("matern32", 300, 50, 5, "gp_prior", "medium", "matrix_free"),
-    ("matern52", 300, 50, 5, "gp_prior", "medium", "materialized"),
-    ("matern52", 300, 50, 5, "gp_prior", "medium", "matrix_free"),
-    ("periodic", 300, 50, 3, "periodic_signal", "medium", "materialized"),
-    ("periodic", 300, 50, 3, "periodic_signal", "medium", "matrix_free"),
-    ("rq", 300, 50, 5, "gp_prior", "medium", "materialized"),
-    ("rq", 300, 50, 5, "gp_prior", "medium", "matrix_free"),
-    ("linear", 300, 50, 5, "linear", "medium", "materialized"),
-    ("linear", 300, 50, 5, "linear", "medium", "matrix_free"),
-    ("polynomial", 300, 50, 5, "polynomial", "medium", "materialized"),
-    ("polynomial", 300, 50, 5, "polynomial", "medium", "matrix_free"),
+    ("polynomial", 2000, 200, 5, "polynomial", "medium", "auto"),
     # ============================================================
     # ALL 8 KERNELS x ALL NOISE LEVELS
     # ============================================================
-    ("rbf", 300, 50, 5, "gp_prior", "low", "auto"),
-    ("rbf", 300, 50, 5, "gp_prior", "high", "auto"),
-    ("rbf", 300, 50, 5, "gp_prior", "very_high", "auto"),
-    ("matern52", 300, 50, 5, "gp_prior", "low", "auto"),
-    ("matern52", 300, 50, 5, "gp_prior", "high", "auto"),
-    ("matern52", 300, 50, 5, "gp_prior", "very_high", "auto"),
-    ("periodic", 300, 50, 3, "periodic_signal", "low", "auto"),
-    ("periodic", 300, 50, 3, "periodic_signal", "high", "auto"),
+    ("matern52", 2000, 200, 5, "gp_prior", "low", "auto"),
+    ("matern52", 2000, 200, 5, "gp_prior", "high", "auto"),
+    ("periodic", 2000, 200, 3, "periodic_signal", "low", "auto"),
+    ("periodic", 2000, 200, 3, "periodic_signal", "high", "auto"),
     # ============================================================
-    # SIZE SCALING (n = 100, 500, 1000, 2000) for key kernels
+    # SIZE SCALING for key kernels
     # ============================================================
-    ("rbf", 100, 50, 5, "gp_prior", "medium", "auto"),
-    ("rbf", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("rbf", 1000, 200, 5, "gp_prior", "medium", "auto"),
-    ("rbf", 2000, 200, 5, "gp_prior", "medium", "auto"),
-    ("matern52", 100, 50, 5, "gp_prior", "medium", "auto"),
-    ("matern52", 500, 100, 5, "gp_prior", "medium", "auto"),
-    ("matern52", 1000, 200, 5, "gp_prior", "medium", "auto"),
+    ("rbf", 5000, 300, 5, "gp_prior", "medium", "auto"),
+    ("matern52", 5000, 300, 5, "gp_prior", "medium", "auto"),
     # ============================================================
-    # DIMENSION SCALING (d = 2, 5, 10, 20, 30)
+    # DIMENSION SCALING
     # ============================================================
-    ("rbf", 500, 100, 2, "gp_prior", "medium", "auto"),
-    ("rbf", 500, 100, 10, "gp_prior", "medium", "auto"),
-    ("rbf", 500, 100, 20, "gp_prior", "medium", "auto"),
-    ("rbf", 500, 100, 30, "gp_prior", "medium", "auto"),
-    ("matern52", 500, 100, 10, "gp_prior", "medium", "auto"),
-    ("matern52", 500, 100, 20, "gp_prior", "medium", "auto"),
+    ("rbf", 2000, 200, 20, "gp_prior", "medium", "auto"),
+    ("rbf", 2000, 200, 30, "gp_prior", "medium", "auto"),
+    ("matern52", 2000, 200, 10, "gp_prior", "medium", "auto"),
+    ("matern52", 2000, 200, 20, "gp_prior", "medium", "auto"),
     # ============================================================
     # STRUCTURED FUNCTIONS (test kernel-data matching)
     # ============================================================
-    ("rbf", 500, 100, 5, "smooth", "medium", "auto"),
-    ("rbf", 500, 100, 5, "oscillatory", "medium", "auto"),
-    (
-        "matern12",
-        500,
-        100,
-        5,
-        "step",
-        "medium",
-        "auto",
-    ),  # rough kernel for discontinuous
-    ("matern52", 500, 100, 5, "smooth", "medium", "auto"),
-    ("linear", 500, 100, 5, "linear", "low", "auto"),
-    ("polynomial", 500, 100, 5, "polynomial", "low", "auto"),
-    ("periodic", 500, 100, 3, "periodic_signal", "medium", "auto"),
+    ("rbf", 2000, 200, 5, "oscillatory", "medium", "auto"),
+    ("matern12", 2000, 200, 5, "step", "medium", "auto"),
+    ("polynomial", 2000, 200, 5, "polynomial", "low", "auto"),
     # ============================================================
     # MISSPECIFIED MODELS (kernel doesn't match data)
     # ============================================================
-    ("rbf", 300, 50, 5, "step", "medium", "auto"),  # smooth kernel on discontinuous
-    ("matern12", 300, 50, 5, "smooth", "medium", "auto"),  # rough kernel on smooth
-    ("linear", 300, 50, 5, "smooth", "medium", "auto"),  # linear kernel on nonlinear
-    (
-        "periodic",
-        300,
-        50,
-        3,
-        "smooth",
-        "medium",
-        "auto",
-    ),  # periodic kernel on non-periodic
+    ("rbf", 2000, 200, 5, "step", "medium", "auto"),
+    ("matern12", 2000, 200, 5, "smooth", "medium", "auto"),
+    ("linear", 2000, 200, 5, "smooth", "medium", "auto"),
+    ("periodic", 2000, 200, 3, "smooth", "medium", "auto"),
 ]
 
 

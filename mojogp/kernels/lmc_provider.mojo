@@ -27,10 +27,10 @@ gradient_matvec (same pattern as B/noise in KroneckerDirectProvider).
 Reference: Alvarez et al. (2012), "Kernels for Vector-Valued Functions"
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from memory.unsafe_pointer import alloc
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.memory.unsafe_pointer import alloc
 
 from .constants import float_dtype
 from .gradient_provider import GradientProvider
@@ -42,7 +42,7 @@ from .cg_solver import kernel_copy
 # GPU Kernels for LMC Operations
 # =============================================================================
 
-fn kernel_lmc_accumulate(
+def kernel_lmc_accumulate(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_buf_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n * T] for this latent
     A_s_ptr: UnsafePointer[Float32, MutAnyOrigin],         # [T × T] row-major
@@ -52,7 +52,7 @@ fn kernel_lmc_accumulate(
     col: Int,
 ) -> None:
     """Accumulate A_s ⊗ K_X_s @ v contribution to output.
-    
+
     For each task t_out and data point i:
         out[t_out*n + i, col] += sum_t (A_s[t_out, t] * kx_v_buf[t*n + i])
     
@@ -60,7 +60,7 @@ fn kernel_lmc_accumulate(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var i = Int(idx) % n        # data point index
@@ -74,7 +74,7 @@ fn kernel_lmc_accumulate(
     out_ptr[out_idx] += val
 
 
-fn kernel_lmc_add_noise(
+def kernel_lmc_add_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -89,7 +89,7 @@ fn kernel_lmc_add_noise(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var i = Int(idx) % n
@@ -99,18 +99,18 @@ fn kernel_lmc_add_noise(
     out_ptr[v_idx] += noise_ptr[t] * v_ptr[v_idx]
 
 
-fn kernel_zero_buffer(
+def kernel_zero_buffer(
     ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
 ) -> None:
     """Zero a buffer."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     ptr[idx] = Float32(0.0)
 
 
-fn kernel_lmc_accumulate_batched(
+def kernel_lmc_accumulate_batched(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_buf_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [num_cols * n * T]
     A_s_ptr: UnsafePointer[Float32, MutAnyOrigin],         # [T × T] row-major
@@ -142,7 +142,7 @@ fn kernel_lmc_accumulate_batched(
     out_ptr[c * nT + t_out * n + i] += val
 
 
-fn kernel_lmc_add_noise_batched(
+def kernel_lmc_add_noise_batched(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -168,7 +168,7 @@ fn kernel_lmc_add_noise_batched(
     out_ptr[v_idx] += noise_ptr[t] * v_ptr[v_idx]
 
 
-fn kernel_lmc_add_fixed_noise_batched(
+def kernel_lmc_add_fixed_noise_batched(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     fixed_noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -192,7 +192,7 @@ fn kernel_lmc_add_fixed_noise_batched(
     out_ptr[v_idx] += fixed_noise_ptr[rem] * v_ptr[v_idx]
 
 
-fn kernel_lmc_fused_grad_accumulate(
+def kernel_lmc_fused_grad_accumulate(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     fused_buf_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [P_s * n * T] from per-task fused grads
     A_s_ptr: UnsafePointer[Float32, MutAnyOrigin],         # [T × T] row-major
@@ -217,7 +217,7 @@ fn kernel_lmc_fused_grad_accumulate(
     Total threads: num_params_s * nT.
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(num_params_s * nT)
+    var total = Int(num_params_s * nT)
     
     if idx >= total:
         return
@@ -239,7 +239,7 @@ fn kernel_lmc_fused_grad_accumulate(
     out_ptr[out_idx] += val
 
 
-fn kernel_lmc_extract_diagonal(
+def kernel_lmc_extract_diagonal(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     A_all_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [R * T * T] contiguous
     num_latents: Int,
@@ -254,7 +254,7 @@ fn kernel_lmc_extract_diagonal(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(nT):
+    if idx >= Int(nT):
         return
     
     var t = Int(idx) // n  # task index
@@ -318,7 +318,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     var ctx: DeviceContext
     var temp_kx_v: DeviceBuffer[float_dtype]     # [n * T] workspace
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         num_latents: Int,
@@ -375,28 +375,28 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         
         ctx.synchronize()
     
-    fn __moveinit__(out self, owned other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor: transfer ownership of all fields."""
-        self._providers_ptr = other._providers_ptr
-        self.num_latents = other.num_latents
-        self._param_offsets = other._param_offsets
-        self._total_gradient_params = other._total_gradient_params
-        self.A_all_host = other.A_all_host^
-        self.A_all_device = other.A_all_device^
-        self.noise_host = other.noise_host^
-        self.noise_device = other.noise_device^
-        self.n_data = other.n_data
-        self.num_tasks = other.num_tasks
-        self.dim = other.dim
-        self.use_ard = other.use_ard
-        self.ctx = other.ctx^
-        self.temp_kx_v = other.temp_kx_v^
+        self._providers_ptr = move._providers_ptr
+        self.num_latents = move.num_latents
+        self._param_offsets = move._param_offsets
+        self._total_gradient_params = move._total_gradient_params
+        self.A_all_host = move.A_all_host^
+        self.A_all_device = move.A_all_device^
+        self.noise_host = move.noise_host^
+        self.noise_device = move.noise_device^
+        self.n_data = move.n_data
+        self.num_tasks = move.num_tasks
+        self.dim = move.dim
+        self.use_ard = move.use_ard
+        self.ctx = move.ctx^
+        self.temp_kx_v = move.temp_kx_v^
         # Nullify source pointers so __del__ on moved-from is safe
-        other._providers_ptr = UnsafePointer[MaterializedProvider, MutAnyOrigin]()
-        other._param_offsets = UnsafePointer[Int, MutAnyOrigin]()
-        other.num_latents = 0
+        move._providers_ptr = UnsafePointer[MaterializedProvider, MutAnyOrigin].unsafe_dangling()
+        move._param_offsets = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling()
+        move.num_latents = 0
     
-    fn __del__(owned self):
+    def __del__(deinit self):
         """Clean up manually allocated memory."""
         if self._providers_ptr:
             for s in range(self.num_latents):
@@ -409,7 +409,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     # Construction helpers
     # =========================================================================
     
-    fn add_latent(
+    def add_latent(
         mut self,
         latent_index: Int,
         var provider: MaterializedProvider,
@@ -456,12 +456,12 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         for i in range(TT):
             self.A_all_host.unsafe_ptr()[offset + i] = A_host_ptr[i]
     
-    fn sync_A_to_device(self) raises:
+    def sync_A_to_device(self) raises:
         """Copy all A_s matrices from host to device. Call after all add_latent() calls."""
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
+    def update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
         """Update A_s matrix for latent s and sync to device."""
         var TT = self.num_tasks * self.num_tasks
         var offset = latent_index * TT
@@ -470,7 +470,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
+    def update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
         """Update per-task noise and sync to device."""
         for t in range(self.num_tasks):
             self.noise_host.unsafe_ptr()[t] = noise_host_buf.unsafe_ptr()[t]
@@ -481,7 +481,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     # Internal helpers
     # =========================================================================
     
-    fn _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
+    def _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
         """Map global param_index to (latent_index, local_param_index).
         
         Isotropic local param_index mapping:
@@ -499,13 +499,13 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 return (s, param_index - self._param_offsets[s])
         return (self.num_latents - 1, 0)
     
-    fn get_num_ls_params_per_latent(self) -> Int:
+    def get_num_ls_params_per_latent(self) -> Int:
         """Return number of lengthscale parameters per latent (1 for isotropic, dim for ARD)."""
         if self.use_ard:
             return self.dim
         return 1
     
-    fn _compute_kx_v_all_tasks_for_latent(
+    def _compute_kx_v_all_tasks_for_latent(
         self,
         latent_index: Int,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -527,7 +527,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         var nT = n * self.num_tasks
         
         # Point directly into the column's task-blocked data
-        var v_col_ptr = v_ptr.offset(col * nT)
+        var v_col_ptr = ((v_ptr) + (col * nT))
         
         # Single batched call with num_cols=T
         if use_gradient:
@@ -560,7 +560,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     # GradientProvider Trait Implementation
     # =========================================================================
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -584,7 +584,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         for c in range(num_cols):
             # Step 1: Zero the output for this column
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT),
+                ((out_ptr) + (c * nT)),
                 nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
@@ -597,7 +597,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 self.ctx.enqueue_function[kernel_lmc_accumulate](
                     out_ptr,
                     self.temp_kx_v.unsafe_ptr(),
-                    self.A_all_device.unsafe_ptr().offset(s * TT),
+                    ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                     n,
                     num_t,
                     nT,
@@ -617,7 +617,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -660,14 +660,14 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
             
             # Combine with A_s: out = A_s-weighted gradient results
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT),
+                ((out_ptr) + (c * nT)),
                 nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             self.ctx.enqueue_function[kernel_lmc_accumulate](
                 out_ptr,
                 self.temp_kx_v.unsafe_ptr(),
-                self.A_all_device.unsafe_ptr().offset(s * TT),
+                ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                 n,
                 num_t,
                 nT,
@@ -678,19 +678,19 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         if sync:
             self.ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Total kernel hyperparameters across all latents."""
         return self._total_gradient_params
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return nT (full system dimension)."""
         return self.n_data * self.num_tasks
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return GPU device context."""
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return minimum per-task noise (for preconditioner construction)."""
         var min_noise = self.noise_host.unsafe_ptr()[0]
         for t in range(1, self.num_tasks):
@@ -698,7 +698,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 min_noise = self.noise_host.unsafe_ptr()[t]
         return min_noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return max diagonal value (for preconditioner construction).
         
         For stationary kernels K_X_s[i,i] = outputscale = 1.0, so
@@ -714,7 +714,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 max_val = diag_t
         return max_val
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -733,11 +733,11 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data from first latent's provider."""
         return self._providers_ptr[0].get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """LMC supports fused gradients when ARD is enabled and all latent
         kernel types have fused gradient implementations.
         
@@ -762,7 +762,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 return False
         return True
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -828,7 +828,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
             var num_blocks_nT = (nT + BLOCK - 1) // BLOCK
             self.ctx.enqueue_function[kernel_copy](
                 temp_multi_task_v.unsafe_ptr(),
-                v_ptr.offset(c * nT),
+                ((v_ptr) + (c * nT)),
                 nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
@@ -836,7 +836,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
             for s in range(self.num_latents):
                 var num_params_s = self._param_offsets[s + 1] - self._param_offsets[s]
                 var param_offset_s = self._param_offsets[s]
-                var provider_ref = self._providers_ptr.offset(s)
+                var provider_ref = ((self._providers_ptr) + (s))
                 var kt = provider_ref[].get_kernel_type()
                 
                 # Build KernelParams for this latent (ARD)
@@ -882,7 +882,7 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
                 self.ctx.enqueue_function[kernel_lmc_fused_grad_accumulate](
                     out_ptr,
                     temp_fused_grad.unsafe_ptr(),
-                    self.A_all_device.unsafe_ptr().offset(s * TT),
+                    ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                     n,
                     num_t,
                     nT,
@@ -899,10 +899,10 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
         _ = temp_multi_task_v
         _ = temp_fused_grad
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -911,10 +911,10 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -928,11 +928,11 @@ struct MaterializedLMCGradientAdapter(GradientProvider, Movable):
     # LMC-specific accessors (used by training loop)
     # =========================================================================
     
-    fn get_param_offset(self, latent_index: Int) -> Int:
+    def get_param_offset(self, latent_index: Int) -> Int:
         """Get the global param offset for a given latent."""
         return self._param_offsets[latent_index]
     
-    fn get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MaterializedProvider]:
+    def get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MaterializedProvider, MutAnyOrigin]:
         """Get pointer to a base MaterializedProvider (for computing K_X_s @ v).
         
         Used by the training loop for A_s gradient computation.
@@ -975,7 +975,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     var ctx: DeviceContext
     var temp_kx_v: DeviceBuffer[float_dtype]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         num_latents: Int,
@@ -1017,26 +1017,26 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         
         ctx.synchronize()
     
-    fn __moveinit__(out self, owned other: Self):
-        self._providers_ptr = other._providers_ptr
-        self.num_latents = other.num_latents
-        self._param_offsets = other._param_offsets
-        self._total_gradient_params = other._total_gradient_params
-        self.A_all_host = other.A_all_host^
-        self.A_all_device = other.A_all_device^
-        self.noise_host = other.noise_host^
-        self.noise_device = other.noise_device^
-        self.n_data = other.n_data
-        self.num_tasks = other.num_tasks
-        self.dim = other.dim
-        self.use_ard = other.use_ard
-        self.ctx = other.ctx^
-        self.temp_kx_v = other.temp_kx_v^
-        other._providers_ptr = UnsafePointer[MatrixFreeProvider, MutAnyOrigin]()
-        other._param_offsets = UnsafePointer[Int, MutAnyOrigin]()
-        other.num_latents = 0
+    def __init__(out self, *, deinit move: Self):
+        self._providers_ptr = move._providers_ptr
+        self.num_latents = move.num_latents
+        self._param_offsets = move._param_offsets
+        self._total_gradient_params = move._total_gradient_params
+        self.A_all_host = move.A_all_host^
+        self.A_all_device = move.A_all_device^
+        self.noise_host = move.noise_host^
+        self.noise_device = move.noise_device^
+        self.n_data = move.n_data
+        self.num_tasks = move.num_tasks
+        self.dim = move.dim
+        self.use_ard = move.use_ard
+        self.ctx = move.ctx^
+        self.temp_kx_v = move.temp_kx_v^
+        move._providers_ptr = UnsafePointer[MatrixFreeProvider, MutAnyOrigin].unsafe_dangling()
+        move._param_offsets = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling()
+        move.num_latents = 0
     
-    fn __del__(owned self):
+    def __del__(deinit self):
         if self._providers_ptr:
             for s in range(self.num_latents):
                 (self._providers_ptr + s).destroy_pointee()
@@ -1048,7 +1048,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     # Construction helpers
     # =========================================================================
     
-    fn add_latent(
+    def add_latent(
         mut self,
         latent_index: Int,
         var provider: MatrixFreeProvider,
@@ -1081,11 +1081,11 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         for i in range(TT):
             self.A_all_host.unsafe_ptr()[offset + i] = A_host_ptr[i]
     
-    fn sync_A_to_device(self) raises:
+    def sync_A_to_device(self) raises:
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
+    def update_A(mut self, latent_index: Int, A_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:
         var TT = self.num_tasks * self.num_tasks
         var offset = latent_index * TT
         for i in range(TT):
@@ -1093,7 +1093,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         self.A_all_device.enqueue_copy_from(self.A_all_host)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
+    def update_noise(mut self, noise_host_buf: HostBuffer[float_dtype]) raises:
         for t in range(self.num_tasks):
             self.noise_host.unsafe_ptr()[t] = noise_host_buf.unsafe_ptr()[t]
         self.noise_device.enqueue_copy_from(self.noise_host)
@@ -1103,18 +1103,18 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     # Internal helpers
     # =========================================================================
     
-    fn _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
+    def _find_latent_for_param(self, param_index: Int) -> Tuple[Int, Int]:
         for s in range(self.num_latents):
             if param_index < self._param_offsets[s + 1]:
                 return (s, param_index - self._param_offsets[s])
         return (self.num_latents - 1, 0)
     
-    fn get_num_ls_params_per_latent(self) -> Int:
+    def get_num_ls_params_per_latent(self) -> Int:
         if self.use_ard:
             return self.dim
         return 1
     
-    fn _compute_kx_v_all_tasks_for_latent(
+    def _compute_kx_v_all_tasks_for_latent(
         self,
         latent_index: Int,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1131,7 +1131,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         var nT = n * self.num_tasks
         
         # Point directly into the column's task-blocked data
-        var v_col_ptr = v_ptr.offset(col * nT)
+        var v_col_ptr = ((v_ptr) + (col * nT))
         
         # Single batched call with num_cols=T
         if use_gradient:
@@ -1157,7 +1157,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     # GradientProvider Trait Implementation
     # =========================================================================
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1171,7 +1171,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         
         for c in range(num_cols):
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT), nT,
+                ((out_ptr) + (c * nT)), nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             
@@ -1180,7 +1180,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
                 self._compute_kx_v_all_tasks_for_latent(s, v_ptr, c)
                 self.ctx.enqueue_function[kernel_lmc_accumulate](
                     out_ptr, self.temp_kx_v.unsafe_ptr(),
-                    self.A_all_device.unsafe_ptr().offset(s * TT),
+                    ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                     n, num_t, nT, c,
                     grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
                 )
@@ -1191,7 +1191,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1216,12 +1216,12 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
             )
             
             self.ctx.enqueue_function[kernel_zero_buffer](
-                out_ptr.offset(c * nT), nT,
+                ((out_ptr) + (c * nT)), nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
             self.ctx.enqueue_function[kernel_lmc_accumulate](
                 out_ptr, self.temp_kx_v.unsafe_ptr(),
-                self.A_all_device.unsafe_ptr().offset(s * TT),
+                ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                 n, num_t, nT, c,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
@@ -1229,23 +1229,23 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         if sync:
             self.ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         return self._total_gradient_params
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.n_data * self.num_tasks
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         var min_noise = self.noise_host.unsafe_ptr()[0]
         for t in range(1, self.num_tasks):
             if self.noise_host.unsafe_ptr()[t] < min_noise:
                 min_noise = self.noise_host.unsafe_ptr()[t]
         return min_noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         var TT = self.num_tasks * self.num_tasks
         var max_val = Float32(0.0)
         for t in range(self.num_tasks):
@@ -1256,7 +1256,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
                 max_val = diag_t
         return max_val
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -1269,10 +1269,10 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self._providers_ptr[0].get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Matrix-free LMC supports fused gradients under same conditions as materialized."""
         if not self.use_ard:
             return False
@@ -1289,7 +1289,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
                 return False
         return True
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1338,7 +1338,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
             var num_blocks_nT = (nT + BLOCK - 1) // BLOCK
             self.ctx.enqueue_function[kernel_copy](
                 temp_multi_task_v.unsafe_ptr(),
-                v_ptr.offset(c * nT),
+                ((v_ptr) + (c * nT)),
                 nT,
                 grid_dim=(num_blocks_nT,), block_dim=(BLOCK,),
             )
@@ -1346,7 +1346,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
             for s in range(self.num_latents):
                 var num_params_s = self._param_offsets[s + 1] - self._param_offsets[s]
                 var param_offset_s = self._param_offsets[s]
-                var provider_ref = self._providers_ptr.offset(s)
+                var provider_ref = ((self._providers_ptr) + (s))
                 var kt = provider_ref[].get_kernel_type()
                 
                 var outputscale = provider_ref[].get_outputscale()
@@ -1386,7 +1386,7 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
                 self.ctx.enqueue_function[kernel_lmc_fused_grad_accumulate](
                     out_ptr,
                     temp_fused_grad.unsafe_ptr(),
-                    self.A_all_device.unsafe_ptr().offset(s * TT),
+                    ((self.A_all_device.unsafe_ptr()) + (s * TT)),
                     n,
                     num_t,
                     nT,
@@ -1401,10 +1401,10 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
         _ = temp_multi_task_v
         _ = temp_fused_grad
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1413,10 +1413,10 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1430,9 +1430,9 @@ struct MatrixFreeLMCGradientAdapter(GradientProvider, Movable):
     # LMC-specific accessors
     # =========================================================================
     
-    fn get_param_offset(self, latent_index: Int) -> Int:
+    def get_param_offset(self, latent_index: Int) -> Int:
         return self._param_offsets[latent_index]
     
-    fn get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MatrixFreeProvider]:
+    def get_base_provider_ptr(self, latent_index: Int) -> UnsafePointer[MatrixFreeProvider, MutAnyOrigin]:
         """Get pointer to a base MatrixFreeProvider (for computing K_X_s @ v)."""
         return self._providers_ptr + latent_index

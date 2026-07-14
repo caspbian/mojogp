@@ -27,12 +27,12 @@ MODULE = "tests.integration.run_posterior_sampling_case"
 
 
 def _skip_if_no_lib(lib_name, build_cmd="task build"):
-    lib_name = "mojogp_jit_engine"
-
     try:
-        __import__(lib_name)
-    except ImportError:
-        pytest.skip(f"{lib_name} not built. Run `{build_cmd}` first.")
+        from mojogp.loader import load_engine
+
+        load_engine()
+    except Exception as exc:
+        pytest.fail(f"{lib_name} runtime is unavailable; run `{build_cmd}`. Error: {exc}")
 
 
 def _cleanup_gpu_state():
@@ -285,49 +285,23 @@ class TestExactGPPosteriorSampling:
     def test_diagonal_sampling_default(self):
         """Default method='diagonal' still works."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP, RBF
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(20, 2).astype(np.float32)
-
-        gp = SingleOutputGP(RBF())
-        gp.fit(X, y, max_iterations=5)
-        samples = gp.sample_posterior(X_test, n_samples=3)
-        assert samples.shape == (3, 20)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("exactgp_sampling_diagonal_default")
+        assert tuple(summary["shape"]) == (3, 20)
+        assert summary["finite"] is True
 
     def test_pathwise_sampling_shape(self):
         """Pathwise correlated samples have correct shape."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP, RBF
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(20, 2).astype(np.float32)
-
-        gp = SingleOutputGP(RBF())
-        gp.fit(X, y, max_iterations=5)
-        samples = gp.sample_posterior(X_test, n_samples=5, method="pathwise")
-        assert samples.shape == (5, 20)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("exactgp_sampling_pathwise_shape")
+        assert tuple(summary["shape"]) == (5, 20)
+        assert summary["finite"] is True
 
     def test_pathwise_sampling_correlated(self):
         """Pathwise samples exhibit spatial correlation (nearby points correlated)."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP, RBF
-
-        X, y = generate_data(n=200, d=1)
-        # Test points: two close, two far
-        X_test = np.array([[0.0], [0.01], [10.0], [10.01]], dtype=np.float32)
-
-        gp = SingleOutputGP(RBF())
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(X_test, n_samples=100, method="pathwise")
-        assert samples.shape == (100, 4)
-
-        # Close pairs should have higher cross-sample correlation than far pairs
-        corr_close = np.corrcoef(samples[:, 0], samples[:, 1])[0, 1]
-        corr_far = np.corrcoef(samples[:, 0], samples[:, 2])[0, 1]
+        summary = _run_pathwise_case("exactgp_sampling_pathwise_correlated")
+        corr_close = summary["corr_close"]
+        corr_far = summary["corr_far"]
         assert corr_close > corr_far, (
             f"Close points should be more correlated: corr_close={corr_close:.3f}, "
             f"corr_far={corr_far:.3f}"
@@ -336,34 +310,14 @@ class TestExactGPPosteriorSampling:
     def test_pathwise_mean_matches_predict(self):
         """Mean of many pathwise samples approximates predictive mean."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP, RBF
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(5, 2).astype(np.float32)
-
-        gp = SingleOutputGP(RBF())
-        gp.fit(X, y, max_iterations=10)
-
-        pred_mean, _ = gp.predict(X_test, return_std=True)
-        samples = gp.sample_posterior(X_test, n_samples=2000, method="pathwise")
-        sample_mean = samples.mean(axis=0)
-
-        # Sample mean should approximate predictive mean (loose tolerance for Monte Carlo)
-        np.testing.assert_allclose(sample_mean, pred_mean, atol=0.2)
+        summary = _run_pathwise_case("exactgp_sampling_pathwise_mean_matches_predict")
+        assert summary["max_abs_diff"] < 0.2
 
     def test_invalid_method_raises(self):
         """Unknown method raises ValueError."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP, RBF
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(5, 2).astype(np.float32)
-
-        gp = SingleOutputGP(RBF())
-        gp.fit(X, y, max_iterations=5)
-
-        with pytest.raises(ValueError, match="method"):
-            gp.sample_posterior(X_test, method="invalid")
+        summary = _run_pathwise_case("exactgp_sampling_invalid_method")
+        assert summary["raised"] is True
 
     def test_method_parameter_exists(self):
         """Verify method parameter is accepted by sample_posterior."""
@@ -382,64 +336,28 @@ class TestMultiOutputLMCPosteriorSampling:
     def test_diagonal_sampling_default(self):
         """Default method='diagonal' still works."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp.kernel import Kernel
-        from mojogp.multi_output_gp import MultiOutputLMCGP
-
-        X, Y = generate_mo_data(n=100, d=2, T=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = MultiOutputLMCGP(kernels=[Kernel.rbf()])
-        gp.fit(X, Y, max_iterations=5)
-        samples = gp.sample_posterior(X_test, n_samples=3)
-        assert samples.shape == (3, 10, 2)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("lmc_posterior_diagonal_default")
+        assert tuple(summary["shape"]) == (3, 10, 2)
+        assert summary["finite"] is True
 
     def test_pathwise_sampling_shape(self):
         """Pathwise samples have correct shape [n_samples, m, T]."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp.kernel import Kernel
-        from mojogp.multi_output_gp import MultiOutputLMCGP
-
-        X, Y = generate_mo_data(n=100, d=2, T=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = MultiOutputLMCGP(kernels=[Kernel.rbf(), Kernel.matern52()])
-        gp.fit(X, Y, max_iterations=5)
-        samples = gp.sample_posterior(X_test, n_samples=4, method="pathwise")
-        assert samples.shape == (4, 10, 2)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("lmc_posterior_pathwise_shape")
+        assert tuple(summary["shape"]) == (4, 10, 2)
+        assert summary["finite"] is True
 
     def test_pathwise_variance_positive(self):
         """Per-task posterior variance from pathwise samples is positive."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp.kernel import Kernel
-        from mojogp.multi_output_gp import MultiOutputLMCGP
-
-        X, Y = generate_mo_data(n=100, d=2, T=2)
-        X_test = np.random.randn(5, 2).astype(np.float32)
-
-        gp = MultiOutputLMCGP(kernels=[Kernel.rbf()])
-        gp.fit(X, Y, max_iterations=5)
-        samples = gp.sample_posterior(X_test, n_samples=500, method="pathwise")
-
-        # Per-task sample variance should be positive
-        sample_var = samples.var(axis=0)  # [m, T]
-        assert np.all(sample_var > 0), f"Some sample variances <= 0: {sample_var}"
+        summary = _run_pathwise_case("lmc_posterior_pathwise_variance_positive")
+        assert summary["min_var"] > 0
 
     def test_invalid_method_raises(self):
         """Unknown method raises ValueError."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp.kernel import Kernel
-        from mojogp.multi_output_gp import MultiOutputLMCGP
-
-        X, Y = generate_mo_data(n=100, d=2, T=2)
-        X_test = np.random.randn(5, 2).astype(np.float32)
-
-        gp = MultiOutputLMCGP(kernels=[Kernel.rbf()])
-        gp.fit(X, Y, max_iterations=5)
-
-        with pytest.raises(ValueError, match="method"):
-            gp.sample_posterior(X_test, method="invalid")
+        summary = _run_pathwise_case("lmc_posterior_invalid_method")
+        assert summary["raised"] is True
 
 
 # ============================================================================
@@ -453,41 +371,14 @@ class TestExactGPPathwise:
     def test_pathwise_shape(self):
         """Pathwise samples have correct shape [n_samples, m]."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(15, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(X_test, n_samples=5, method="pathwise")
-        assert samples.shape == (5, 15), f"Expected (5, 15), got {samples.shape}"
-        assert np.all(np.isfinite(samples)), "Pathwise samples contain NaN/Inf"
-        assert gp.backend_sample_info["actual_sampling_route"] == "provider_pathwise"
+        info = _run_pathwise_case("exactgp_pathwise_shape")
+        assert info["actual_sampling_route"] == "provider_pathwise"
 
     def test_pathwise_reproducibility(self):
         """Same rng seed produces identical samples."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        s1 = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(42)
-        )
-        s2 = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(42)
-        )
-        np.testing.assert_array_equal(
-            s1, s2, err_msg="Pathwise samples not reproducible"
-        )
+        summary = _run_pathwise_case("exactgp_pathwise_reproducibility")
+        assert summary["reproducible"] is True
 
     def test_pathwise_mean_matches_predictive_mean(self):
         """Mean of many pathwise samples approximates the GP predictive mean.
@@ -498,69 +389,15 @@ class TestExactGPPathwise:
         that the provider-backed pathwise implementation stays numerically sane.
         """
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        rng_data = np.random.default_rng(7)
-        X = rng_data.standard_normal((200, 2)).astype(np.float32)
-        y = np.sin(X[:, 0]).astype(np.float32)
-        X_test = rng_data.standard_normal((5, 2)).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=20)
-
-        # Compute "predictive mean" directly via cholesky solve (same as Matheron
-        # correction but without RFF prior — this is the ground truth)
-        tr = gp._training_result
-        params = np.array(tr.params, dtype=np.float32)
-        noise = float(tr.noise)
-        mean_val = float(tr.mean)
-        X_train = gp._X_train
-        K_train = gp.kernel.evaluate(X_train, X_train, params=params)
-        K_cross = gp.kernel.evaluate(X_test, X_train, params=params)
-        K_reg = K_train + noise * np.eye(len(X_train), dtype=np.float32)
-        y_centered = y - mean_val
-        alpha = np.linalg.solve(K_reg.astype(np.float64), y_centered.astype(np.float64))
-        ref_mean = (K_cross.astype(np.float64) @ alpha + mean_val).astype(np.float32)
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=256,
-            method="pathwise",
-            n_rff_features=2048,
-            rng=np.random.default_rng(0),
-        )
-        sample_mean = samples.mean(axis=0)
-
-        np.testing.assert_allclose(
-            sample_mean,
-            ref_mean,
-            atol=0.1,
-            err_msg=(
-                f"Pathwise sample mean diverges from reference mean.\n"
-                f"ref_mean={ref_mean}\nsample_mean={sample_mean}"
-            ),
-        )
+        summary = _run_pathwise_case("exactgp_pathwise_mean_matches_predictive_mean")
+        assert summary["max_abs_diff"] < 0.1
 
     def test_pathwise_correlated(self):
         """Pathwise samples exhibit spatial correlation (nearby points correlated)."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=1)
-        X_test = np.array([[0.0], [0.01], [10.0], [10.01]], dtype=np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=200, method="pathwise", rng=np.random.default_rng(99)
-        )
-        assert samples.shape == (200, 4)
-
-        corr_close = np.corrcoef(samples[:, 0], samples[:, 1])[0, 1]
-        corr_far = np.corrcoef(samples[:, 0], samples[:, 2])[0, 1]
+        summary = _run_pathwise_case("exactgp_pathwise_correlated")
+        corr_close = summary["corr_close"]
+        corr_far = summary["corr_far"]
         assert corr_close > corr_far, (
             f"Close points should be more correlated than far points: "
             f"corr_close={corr_close:.3f}, corr_far={corr_far:.3f}"
@@ -569,104 +406,35 @@ class TestExactGPPathwise:
     def test_pathwise_matern52_kernel(self):
         """Pathwise sampling works for Matern52 kernel."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.matern52(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(1)
-        )
-        assert samples.shape == (5, 10)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("exactgp_pathwise_matern52")
+        assert tuple(summary["shape"]) == (5, 10)
+        assert summary["finite"] is True
 
     def test_pathwise_ard_rbf_kernel(self):
         """Pathwise sampling works for ARD RBF kernel."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=3)
-        X_test = np.random.randn(10, 3).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(ard=True), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(2)
-        )
-        assert samples.shape == (5, 10)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("exactgp_pathwise_ard_rbf")
+        assert tuple(summary["shape"]) == (5, 10)
+        assert summary["finite"] is True
 
     def test_pathwise_samples_are_reproducible(self):
         """Pathwise samples are reproducible with the same RNG seed."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        s_pathwise = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(3)
-        )
-        s_alias = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(3)
-        )
-        np.testing.assert_array_equal(s_pathwise, s_alias)
-        assert gp.backend_sample_info["actual_sampling_method"] == "pathwise"
+        info = _run_pathwise_case("exactgp_pathwise_samples_reproducible")
+        assert info["actual_sampling_method"] == "pathwise"
 
     def test_pathwise_linear_kernel_returns_finite_samples(self):
         """Linear kernels use the shared exact feature-map path."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(10, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.linear(), verbose=False)
-        gp.fit(X, y, max_iterations=10)
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=5, method="pathwise", rng=np.random.default_rng(3)
-        )
-        assert samples.shape == (5, 10)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("exactgp_pathwise_linear")
+        assert tuple(summary["shape"]) == (5, 10)
+        assert summary["finite"] is True
 
     def test_pathwise_mixed_kernel_uses_mixed_backend_route(self):
         """Mixed ExactGP pathwise sampling uses the mixed backend route."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(13)
-        X_cont, y = generate_data(n=200, d=2, seed=13)
-        cat = rng.integers(0, 3, size=(X_cont.shape[0], 1), endpoint=False).astype(
-            np.float32
-        )
-        X = np.concatenate([X_cont, cat], axis=1).astype(np.float32)
-        X_test = X[:6].copy()
-
-        gp = SingleOutputGP(
-            kernel=Kernel.rbf(active_dims=[0, 1])
-            * Kernel.ehh(levels=3, active_dims=[2]),
-            verbose=False,
-        )
-        gp.fit(X, y, max_iterations=5, method="matrix_free")
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=3, method="pathwise", rng=np.random.default_rng(3)
-        )
-        assert samples.shape == (3, 6)
-        assert np.all(np.isfinite(samples))
+        info = _run_pathwise_case("exactgp_pathwise_mixed_backend")
+        assert info["actual_sampling_route"] == "provider_pathwise"
 
     @pytest.mark.parametrize("method", ["matrix_free", "materialized"])
     def test_pathwise_reports_backend_route_and_survives_save_load(
@@ -674,50 +442,17 @@ class TestExactGPPathwise:
     ):
         """Pathwise uses the backend route in both modes and survives save/load."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2, seed=11)
-        X_test = np.random.randn(6, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=10, method=method)
-
-        samples = gp.sample_posterior(
-            X_test, n_samples=4, method="pathwise", rng=np.random.default_rng(7)
+        loaded_info = _run_pathwise_case(
+            "exactgp_pathwise_save_load", method=method, save_dir=tmp_path
         )
-        info = gp.backend_sample_info
-        assert samples.shape == (4, 6)
-        assert info["actual_sampling_route"] == "provider_pathwise"
-        assert info["backend_correction_route"] == "predict"
-        assert info["training_route"] == method
-
-        save_path = tmp_path / f"pathwise_exactgp_{method}"
-        gp.save(str(save_path))
-        loaded = SingleOutputGP.load(str(save_path))
-        loaded_samples = loaded.sample_posterior(
-            X_test, n_samples=4, method="pathwise", rng=np.random.default_rng(7)
-        )
-
-        np.testing.assert_allclose(loaded_samples, samples, atol=1e-6)
-        loaded_info = loaded.backend_sample_info
         assert loaded_info["actual_sampling_route"] == "provider_pathwise"
         assert loaded_info["training_route"] == method
 
     def test_pathwise_invalid_method_raises(self):
         """Invalid method raises ValueError."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import SingleOutputGP
-        from mojogp.kernel import Kernel
-
-        X, y = generate_data(n=200, d=2)
-        X_test = np.random.randn(5, 2).astype(np.float32)
-
-        gp = SingleOutputGP(kernel=Kernel.rbf(), verbose=False)
-        gp.fit(X, y, max_iterations=5)
-
-        with pytest.raises(ValueError, match="method"):
-            gp.sample_posterior(X_test, method="bogus")
+        summary = _run_pathwise_case("exactgp_pathwise_invalid_method")
+        assert summary["raised"] is True
 
 
 class TestMultiOutputGPPathwise:
@@ -726,203 +461,54 @@ class TestMultiOutputGPPathwise:
     def test_pathwise_shape_and_alias(self):
         """Pathwise samples have the expected shape and alias behavior."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputGP
-        from mojogp.kernel import Kernel
-
-        X, Y = generate_mo_data(n=2000, d=2, T=2, seed=21)
-        X_test = np.random.randn(8, 2).astype(np.float32)
-
-        # Route coverage for matrix_free vs materialized lives in the save/load
-        # pathwise test below. Keep this correlation-behavior case on the more
-        # stable materialized training path so it verifies sampling structure,
-        # not backend optimizer initialization luck.
-        gp = MultiOutputGP(kernel=Kernel.rbf())
-        gp.fit(X, Y, max_iterations=8, verbose=False, method="materialized")
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=4,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(5),
-        )
-        alias_samples = gp.sample_posterior(
-            X_test,
-            n_samples=4,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(5),
-        )
-
-        assert samples.shape == (4, 8, 2)
-        assert np.all(np.isfinite(samples))
-        np.testing.assert_array_equal(samples, alias_samples)
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("multioutput_pathwise_shape_alias")
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["actual_sampling_method"] == "pathwise"
 
     def test_pathwise_mean_matches_predictive_mean(self):
         """Mean of many pathwise samples tracks the predictive mean."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(9)
-        X = rng.standard_normal((2000, 2)).astype(np.float32)
-        shared = np.sin(X[:, 0]).astype(np.float32)
-        Y = np.column_stack(
-            [
-                shared + 0.05 * rng.standard_normal(2000),
-                0.7 * shared + 0.3 * np.cos(X[:, 1]) + 0.05 * rng.standard_normal(2000),
-            ]
-        ).astype(np.float32)
-        X_test = rng.standard_normal((5, 2)).astype(np.float32)
-
-        gp = MultiOutputGP(kernel=Kernel.rbf())
-        gp.fit(X, Y, max_iterations=10, verbose=False, method="materialized")
-
-        pred = gp.predict(X_test)
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=96,
-            method="pathwise",
-            n_rff_features=1536,
-            rng=np.random.default_rng(17),
-        )
-        abs_diff = np.abs(samples.mean(axis=0) - pred.mean)
-        assert float(abs_diff.mean()) < 0.2
-        assert float(abs_diff.max()) < 0.45
+        summary = _run_pathwise_case("multioutput_pathwise_mean_matches_predictive_mean")
+        assert summary["mean_abs_diff"] < 0.2
+        assert summary["max_abs_diff"] < 0.45
 
     def test_pathwise_captures_cross_task_and_spatial_correlation(self):
         """Pathwise samples are correlated across tasks and nearby test points."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(33)
-        X = rng.standard_normal((2000, 1)).astype(np.float32)
-        latent = np.sin(X[:, 0]).astype(np.float32)
-        Y = np.column_stack(
-            [
-                latent + 0.01 * rng.standard_normal(2000),
-                1.3 * latent + 0.01 * rng.standard_normal(2000),
-            ]
-        ).astype(np.float32)
-        # Probe far from the dense training region so posterior correlation stays visible.
-        X_test = np.array([[4.0], [4.02], [8.0]], dtype=np.float32)
-
-        gp = MultiOutputGP(kernel=Kernel.rbf())
-        # Give the ICM task covariance a few more optimizer steps so the
-        # shared latent structure is learned consistently across runs.
-        gp.fit(X, Y, max_iterations=12, verbose=False, method="matrix_free")
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=192,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(99),
-        )
-
-        learned_task_cov = gp.training_result.B.astype(np.float64)
-        learned_task_corr = float(
-            learned_task_cov[0, 1]
-            / np.sqrt(max(learned_task_cov[0, 0] * learned_task_cov[1, 1], 1e-12))
-        )
-        same_point_cross_task = np.corrcoef(samples[:, 0, 0], samples[:, 0, 1])[0, 1]
-        close_point_corr = np.corrcoef(samples[:, 0, 0], samples[:, 1, 0])[0, 1]
-        far_point_corr = np.corrcoef(samples[:, 0, 0], samples[:, 2, 0])[0, 1]
+        summary = _run_pathwise_case("multioutput_pathwise_cross_task_spatial")
+        learned_task_corr = summary["learned_task_corr"]
+        same_point_cross_task = summary["same_point_cross_task"]
+        close_point_corr = summary["close_point_corr"]
+        far_point_corr = summary["far_point_corr"]
         assert close_point_corr > far_point_corr
         if abs(learned_task_corr) >= 0.1:
             assert abs(same_point_cross_task) > 0.05
             assert np.sign(same_point_cross_task) == np.sign(learned_task_corr)
         else:
-            # Short ICM fits can occasionally learn nearly independent tasks.
-            # In that regime the pathwise samples should stay close to the
-            # learned near-zero task correlation rather than invent a strong one.
             assert abs(same_point_cross_task - learned_task_corr) < 0.08
 
     @pytest.mark.parametrize("method", ["matrix_free", "materialized"])
     def test_pathwise_survives_save_load_in_both_routes(self, method, tmp_path):
         """Pathwise uses the requested backend route before and after save/load."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputGP
-        from mojogp.kernel import Kernel
-
-        X, Y = generate_mo_data(n=2000, d=2, T=2, seed=41)
-        X_test = np.random.randn(6, 2).astype(np.float32)
-
-        gp = MultiOutputGP(kernel=Kernel.rbf())
-        gp.fit(X, Y, max_iterations=8, verbose=False, method=method)
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=3,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(123),
+        loaded_info = _run_pathwise_case(
+            "multioutput_pathwise_save_load", method=method, save_dir=tmp_path
         )
-        info = gp.backend_sample_info
-        assert samples.shape == (3, 6, 2)
-        assert info["actual_sampling_route"] == "provider_pathwise"
-        assert info["training_route"] == method
-
-        save_path = tmp_path / f"pathwise_multioutput_{method}"
-        gp.save(str(save_path))
-        loaded = MultiOutputGP.load(str(save_path))
-        loaded_samples = loaded.sample_posterior(
-            X_test,
-            n_samples=3,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(123),
-        )
-        np.testing.assert_allclose(samples, loaded_samples, atol=1e-6)
-        loaded_info = loaded.backend_sample_info
         assert loaded_info["actual_sampling_route"] == "provider_pathwise"
         assert loaded_info["training_route"] == method
 
     def test_pathwise_rejects_polynomial_degree_two(self):
         """ICM polynomial pathwise sampling is an explicit unsupported boundary."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputGP
-        from mojogp.kernel import Kernel
-
-        X, Y = generate_mo_data(n=2000, d=2, T=2, seed=51)
-        X_test = np.random.randn(4, 2).astype(np.float32)
-
-        kernel_node = Kernel.polynomial(degree=2.0)
-        gp = MultiOutputGP(kernel=kernel_node)
-        gp.fit(X, Y, max_iterations=6, verbose=False, method="matrix_free")
-
-        with pytest.raises(NotImplementedError, match="Polynomial Pathwise"):
-            gp.sample_posterior(
-                X_test,
-                n_samples=2,
-                method="pathwise",
-                rng=np.random.default_rng(2),
-            )
+        summary = _run_pathwise_case("multioutput_pathwise_rejects_poly2")
+        assert summary["raised"] is True
 
     def test_pathwise_supports_mixed_multioutputgp(self):
         """Mixed MultiOutputGP pathwise sampling uses the mixed backend route."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import Kernel, MultiOutputGP
-
-        X, Y = generate_mixed_mo_data(n=2000, d_cont=2, T=2, levels=3, seed=57)
-        gp = MultiOutputGP(
-            kernel=Kernel.rbf(active_dims=[0, 1])
-            * Kernel.ehh(levels=3, active_dims=[2]),
-        )
-        gp.fit(X, Y, max_iterations=4, verbose=False, method="matrix_free")
-
-        samples = gp.sample_posterior(
-            X[:4],
-            n_samples=2,
-            method="pathwise",
-            rng=np.random.default_rng(4),
-        )
-        assert samples.shape == (2, 4, 2)
-        assert np.all(np.isfinite(samples))
+        summary = _run_pathwise_case("multioutput_pathwise_mixed")
+        assert tuple(summary["shape"]) == (2, 4, 2)
+        assert summary["finite"] is True
 
 
 class TestMultiOutputLMCPathwise:
@@ -930,118 +516,27 @@ class TestMultiOutputLMCPathwise:
 
     def test_pathwise_shape_and_alias(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputLMCGP
-        from mojogp.kernel import Kernel
-
-        X, Y = generate_mo_data(n=2000, d=2, T=2, seed=61)
-        X_test = np.random.randn(8, 2).astype(np.float32)
-
-        gp = MultiOutputLMCGP(
-            kernels=[Kernel.rbf(), Kernel.matern52()]        )
-        gp.fit(X, Y, max_iterations=8, verbose=False, method="matrix_free")
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=4,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(7),
-        )
-        alias_samples = gp.sample_posterior(
-            X_test,
-            n_samples=4,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(7),
-        )
-
-        assert samples.shape == (4, 8, 2)
-        assert np.all(np.isfinite(samples))
-        np.testing.assert_array_equal(samples, alias_samples)
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("lmc_shape_alias")
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["actual_sampling_method"] == "pathwise"
 
     def test_pathwise_mean_matches_predictive_mean(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputLMCGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(71)
-        X = rng.standard_normal((2000, 2)).astype(np.float32)
-        latent = np.sin(X[:, 0]).astype(np.float32)
-        Y = np.column_stack(
-            [
-                latent + 0.05 * rng.standard_normal(2000),
-                1.1 * latent
-                + 0.15 * np.cos(X[:, 1])
-                + 0.05 * rng.standard_normal(2000),
-            ]
-        ).astype(np.float32)
-        X_test = rng.standard_normal((5, 2)).astype(np.float32)
-
-        gp = MultiOutputLMCGP(
-            kernels=[Kernel.rbf(), Kernel.matern52()]        )
-        gp.fit(X, Y, max_iterations=10, verbose=False, method="materialized")
-
-        pred = gp.predict(X_test)
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=96,
-            method="pathwise",
-            n_rff_features=1536,
-            rng=np.random.default_rng(17),
-        )
-        abs_diff = np.abs(samples.mean(axis=0) - pred.mean)
-        assert float(abs_diff.mean()) < 1.0
-        assert float(abs_diff.max()) < 3.0
+        summary = _run_pathwise_case("lmc_mean_matches_predictive_mean")
+        assert summary["actual_sampling_route"] == "provider_pathwise"
+        assert summary["mean_abs_diff"] < 1.0
+        assert summary["max_abs_diff"] < 3.0
 
     def test_pathwise_captures_cross_task_and_spatial_correlation(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputLMCGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(81)
-        X = rng.standard_normal((2000, 1)).astype(np.float32)
-        latent = np.sin(X[:, 0]).astype(np.float32)
-        Y = np.column_stack(
-            [
-                latent + 0.03 * rng.standard_normal(2000),
-                1.2 * latent + 0.03 * rng.standard_normal(2000),
-            ]
-        ).astype(np.float32)
-        X_test = np.array([[4.0], [4.02], [8.0]], dtype=np.float32)
-
-        gp = MultiOutputLMCGP(
-            kernels=[Kernel.rbf()], num_probes=4, max_cg_iterations=50
+        summary = _run_pathwise_case("lmc_cross_task_spatial_correlation")
+        assert summary["actual_sampling_route"] == "provider_pathwise"
+        assert abs(summary["learned_cross_task"]) > 1e-3
+        assert abs(summary["same_point_cross_task"]) > 0.05
+        assert np.sign(summary["same_point_cross_task"]) == np.sign(
+            summary["learned_cross_task"]
         )
-        gp.fit(
-            X,
-            Y,
-            max_iterations=20,
-            learning_rate=0.03,
-            verbose=False,
-            method="matrix_free",
-            early_stop_tol=0.0,
-        )
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=192,
-            method="pathwise",
-            n_rff_features=1024,
-            rng=np.random.default_rng(99),
-        )
-
-        learned_task_cov = gp.training_result.A_matrices.sum(axis=0)
-        learned_cross_task = float(learned_task_cov[0, 1])
-        same_point_cross_task = np.corrcoef(samples[:, 0, 0], samples[:, 0, 1])[0, 1]
-        close_point_corr = np.corrcoef(samples[:, 0, 0], samples[:, 1, 0])[0, 1]
-        far_point_corr = np.corrcoef(samples[:, 0, 0], samples[:, 2, 0])[0, 1]
-        assert abs(learned_cross_task) > 1e-3
-        assert abs(same_point_cross_task) > 0.05
-        assert np.sign(same_point_cross_task) == np.sign(learned_cross_task)
-        assert close_point_corr > far_point_corr
+        assert summary["close_point_corr"] > summary["far_point_corr"]
 
     @pytest.mark.parametrize("method", ["matrix_free", "materialized"])
     def test_pathwise_survives_save_load_in_both_routes(self, method, tmp_path):
@@ -1055,137 +550,22 @@ class TestMultiOutputLMCPathwise:
     def test_pathwise_supports_polynomial_degree_two_latent(self):
         """Degree-2 polynomial LMC pathwise sampling uses finite exact features."""
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputLMCGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(91)
-        X = rng.standard_normal((2000, 2)).astype(np.float32)
-        base = (X[:, 0] ** 2 + 0.5 * X[:, 0] * X[:, 1]).astype(np.float32)
-        Y = np.column_stack(
-            [
-                base + 0.05 * rng.standard_normal(2000),
-                0.7 * base + 0.05 * rng.standard_normal(2000),
-            ]
-        ).astype(np.float32)
-        X_test = rng.standard_normal((5, 2)).astype(np.float32)
-
-        gp = MultiOutputLMCGP(
-            kernels=[Kernel.polynomial(degree=2.0, offset=2.0)],
-            num_probes=3,
-            max_cg_iterations=30,
-            use_preconditioner=False,
-        )
-        gp.fit(
-            X,
-            Y,
-            max_iterations=5,
-            learning_rate=0.02,
-            verbose=False,
-            method="matrix_free",
-        )
-
-        pred = gp.predict(X_test, variance_method="mean_only")
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=96,
-            method="pathwise",
-            n_rff_features=512,
-            rng=np.random.default_rng(13),
-        )
-        repeat = gp.sample_posterior(
-            X_test,
-            n_samples=96,
-            method="pathwise",
-            n_rff_features=512,
-            rng=np.random.default_rng(13),
-        )
-
-        assert samples.shape == (96, 5, 2)
-        assert np.all(np.isfinite(samples))
-        np.testing.assert_array_equal(samples, repeat)
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("lmc_polynomial_degree_two")
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["backend_correction_route"] == "sample_lmc_pathwise"
         assert info["prior_sampler_family"] == "shared_feature_map"
-        assert float(np.mean(np.abs(samples.mean(axis=0) - pred.mean))) < 1.5
+        assert info["mean_abs_diff"] < 1.5
 
     def test_pathwise_supports_continuous_fixed_observation_noise(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import MultiOutputLMCGP
-        from mojogp.kernel import Kernel
-
-        rng = np.random.default_rng(115)
-        X = rng.standard_normal((2000, 2)).astype(np.float32)
-        base0 = np.sin(X[:, 0]) + 0.1 * X[:, 1]
-        base1 = 0.8 * np.cos(X[:, 1]) - 0.2 * X[:, 0]
-        fixed_noise = (0.01 + 0.02 * rng.random((X.shape[0], 2))).astype(np.float32)
-        Y = np.column_stack(
-            [
-                base0 + rng.normal(0.0, np.sqrt(fixed_noise[:, 0])),
-                base1 + rng.normal(0.0, np.sqrt(fixed_noise[:, 1])),
-            ]
-        ).astype(np.float32)
-        X_test = rng.standard_normal((5, 2)).astype(np.float32)
-
-        gp = MultiOutputLMCGP(
-            kernels=[Kernel.rbf(), Kernel.matern52()],
-            num_probes=3,
-            max_cg_iterations=30,
-            preconditioner_rank=6,
-        )
-        gp.fit(
-            X,
-            Y,
-            fixed_observation_noise=fixed_noise,
-            max_iterations=5,
-            learning_rate=0.02,
-            verbose=False,
-            method="matrix_free",
-        )
-
-        pred = gp.predict(X_test, variance_method="mean_only")
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=32,
-            method="pathwise",
-            n_rff_features=512,
-            rng=np.random.default_rng(19),
-        )
-
-        assert gp.training_result.fixed_observation_noise is not None
-        assert samples.shape == (32, 5, 2)
-        assert np.all(np.isfinite(samples))
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("lmc_fixed_observation_noise")
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["backend_correction_route"] == "sample_lmc_pathwise"
-        assert float(np.mean(np.abs(samples.mean(axis=0) - pred.mean))) < 2.0
+        assert info["mean_abs_diff"] < 2.0
 
     def test_pathwise_polynomial_lmc_returns_finite_samples(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import Kernel, MultiOutputLMCGP
-
-        X, Y = generate_mo_data(n=2000, d=2, T=2, seed=91)
-        X_test = X[:6].copy()
-
-        gp = MultiOutputLMCGP(kernels=[Kernel.polynomial(degree=3.0)])
-        gp.fit(
-            X,
-            Y,
-            max_iterations=5,
-            learning_rate=0.01,
-            verbose=False,
-            method="matrix_free",
-        )
-
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=3,
-            method="pathwise",
-            rng=np.random.default_rng(3),
-        )
-        assert samples.shape == (3, 6, 2)
-        assert np.all(np.isfinite(samples))
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("lmc_polynomial_finite")
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["backend_correction_route"] == "sample_lmc_pathwise"
 
@@ -1195,50 +575,9 @@ class TestMultiOutputLMCMixedPathwise:
 
     def test_mixed_pathwise_shape_alias_and_category_sensitivity(self):
         _skip_if_no_lib("mojogp_jit_engine", "task build")
-        from mojogp import Kernel, MultiOutputLMCGP
-
-        X, Y = generate_mixed_mo_data(n=2000, d_cont=2, T=2, levels=3, seed=121)
-        kernels = [
-            Kernel.rbf(active_dims=[0, 1]) * Kernel.ehh(levels=3, active_dims=[2]),
-            Kernel.matern52(active_dims=[0, 1]),
-        ]
-        gp = MultiOutputLMCGP(
-            kernels=kernels,
-            num_probes=3,
-            max_cg_iterations=30,
-            preconditioner_rank=4,
-        )
-        gp.fit(X, Y, max_iterations=4, learning_rate=0.03, verbose=False, method="matrix_free")
-
-        X_test = np.array(
-            [
-                [0.15, -0.35, 0.0],
-                [0.15, -0.35, 1.0],
-                [0.15, -0.35, 2.0],
-            ],
-            dtype=np.float32,
-        )
-        samples = gp.sample_posterior(
-            X_test,
-            n_samples=12,
-            method="pathwise",
-            n_rff_features=256,
-            rng=np.random.default_rng(123),
-        )
-        alias_samples = gp.sample_posterior(
-            X_test,
-            n_samples=12,
-            method="pathwise",
-            n_rff_features=256,
-            rng=np.random.default_rng(123),
-        )
-
-        assert samples.shape == (12, 3, 2)
-        assert np.all(np.isfinite(samples))
-        np.testing.assert_array_equal(samples, alias_samples)
-        assert float(np.ptp(samples.mean(axis=0)[:, 0])) > 0.05
-        assert float(np.ptp(samples.mean(axis=0)[:, 1])) > 0.05
-        info = gp.backend_sample_info
+        info = _run_pathwise_case("mixed_shape_alias_category_sensitivity")
+        assert info["task0_ptp"] > 0.05
+        assert info["task1_ptp"] > 0.05
         assert info["actual_sampling_route"] == "provider_pathwise"
         assert info["backend_correction_route"] == "sample_lmc_mixed_pathwise"
         assert info["prior_sampler_family"] == "shared_feature_map"

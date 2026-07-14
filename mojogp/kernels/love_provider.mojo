@@ -4,10 +4,10 @@ Provides fast GP prediction using providers for both matrix-free and materialize
 Supports both LOVE (low-rank approximation) and exact variance computation.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import sqrt
 
 from .matvec_provider import MatvecProvider
 from .cross_covariance_provider import cross_matvec_with_provider
@@ -23,7 +23,7 @@ alias float_dtype = DType.float32
 # GPU Kernels for LOVE (moved from love.mojo)
 # =============================================================================
 
-fn kernel_matmul_ST_K(
+def kernel_matmul_ST_K(
     S_ptr: UnsafePointer[Float32, MutAnyOrigin],      # n × r (column-major)
     K_cross_ptr: UnsafePointer[Float32, MutAnyOrigin], # n × m (column-major)
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],       # r × m output (column-major)
@@ -43,17 +43,17 @@ fn kernel_matmul_ST_K(
     var i = block_idx.x * block_dim.x + thread_idx.x  # row in V (0..r-1)
     var j = block_idx.y * block_dim.y + thread_idx.y  # col in V (0..m-1)
     
-    if i >= UInt(r) or j >= UInt(m):
+    if i >= Int(r) or j >= Int(m):
         return
     
     var sum_val = Float32(0.0)
     for k in range(n):
-        sum_val += S_ptr[UInt(i) * UInt(n) + UInt(k)] * K_cross_ptr[UInt(j) * UInt(n) + UInt(k)]
+        sum_val += S_ptr[Int(i) * Int(n) + Int(k)] * K_cross_ptr[Int(j) * Int(n) + Int(k)]
     
-    V_ptr[UInt(j) * UInt(r) + UInt(i)] = sum_val
+    V_ptr[Int(j) * Int(r) + Int(i)] = sum_val
 
 
-fn kernel_variance_from_V(
+def kernel_variance_from_V(
     var_ptr: UnsafePointer[Float32, MutAnyOrigin],    # m output
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],      # r × m (column-major)
     r: Int,
@@ -67,18 +67,18 @@ fn kernel_variance_from_V(
     """
     var j = block_idx.x * block_dim.x + thread_idx.x
     
-    if j >= UInt(m):
+    if j >= Int(m):
         return
     
     var sum_sq = Float32(0.0)
     for i in range(r):
-        var v_ij = V_ptr[UInt(j) * UInt(r) + UInt(i)]
+        var v_ij = V_ptr[Int(j) * Int(r) + Int(i)]
         sum_sq += v_ij * v_ij
     
     var_ptr[j] = outputscale - sum_sq
 
 
-fn kernel_KcrossT_matmul_alpha(
+def kernel_KcrossT_matmul_alpha(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],     # m × T output (row-major)
     K_cross_ptr: UnsafePointer[Float32, MutAnyOrigin], # n × m (column-major)
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],   # n × T (row-major)
@@ -99,22 +99,22 @@ fn kernel_KcrossT_matmul_alpha(
     - out[j, t] = out_ptr[j * T + t]           (row-major)
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    var total = UInt(m) * UInt(T)
+    var total = Int(m) * Int(T)
     
     if idx >= total:
         return
     
-    var j = Int(idx // UInt(T))  # test point index
-    var t = Int(idx % UInt(T))   # task index
+    var j = Int(idx // Int(T))  # test point index
+    var t = Int(idx % Int(T))   # task index
     
     var sum_val = Float32(0.0)
     for i in range(n):
-        sum_val += K_cross_ptr[UInt(j) * UInt(n) + UInt(i)] * alpha_ptr[UInt(i) * UInt(T) + UInt(t)]
+        sum_val += K_cross_ptr[Int(j) * Int(n) + Int(i)] * alpha_ptr[Int(i) * Int(T) + Int(t)]
     
     out_ptr[idx] = sum_val
 
 
-fn kernel_vnorm_sq_from_ST_Kcross(
+def kernel_vnorm_sq_from_ST_Kcross(
     vnorm_sq_ptr: UnsafePointer[Float32, MutAnyOrigin],  # m output
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],          # r × m (column-major)
     r: Int,
@@ -130,18 +130,18 @@ fn kernel_vnorm_sq_from_ST_Kcross(
     """
     var j = block_idx.x * block_dim.x + thread_idx.x
     
-    if j >= UInt(m):
+    if j >= Int(m):
         return
     
     var sum_sq = Float32(0.0)
     for i in range(r):
-        var v_ij = V_ptr[UInt(j) * UInt(r) + UInt(i)]
+        var v_ij = V_ptr[Int(j) * Int(r) + Int(i)]
         sum_sq += v_ij * v_ij
     
     vnorm_sq_ptr[j] = sum_sq
 
 
-fn kernel_compute_mean(
+def kernel_compute_mean(
     mean_ptr: UnsafePointer[Float32, MutAnyOrigin],    # m output
     K_cross_ptr: UnsafePointer[Float32, MutAnyOrigin], # n × m (column-major)
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],   # n
@@ -154,12 +154,12 @@ fn kernel_compute_mean(
     """
     var j = block_idx.x * block_dim.x + thread_idx.x
     
-    if j >= UInt(m):
+    if j >= Int(m):
         return
     
     var sum_val = Float32(0.0)
     for i in range(n):
-        sum_val += K_cross_ptr[UInt(j) * UInt(n) + UInt(i)] * alpha_ptr[i]
+        sum_val += K_cross_ptr[Int(j) * Int(n) + Int(i)] * alpha_ptr[i]
     
     mean_ptr[j] = sum_val
 
@@ -178,7 +178,7 @@ struct PredictionResult(Copyable):
     var mean_host: HostBuffer[float_dtype]
     var var_host: HostBuffer[float_dtype]
     
-    fn __init__(out self, mean_host: HostBuffer[float_dtype], var_host: HostBuffer[float_dtype]):
+    def __init__(out self, mean_host: HostBuffer[float_dtype], var_host: HostBuffer[float_dtype]):
         self.mean_host = mean_host
         self.var_host = var_host
 
@@ -187,7 +187,7 @@ struct PredictionResult(Copyable):
 # Helper Functions
 # =============================================================================
 
-fn _build_kernel_params[T: MatvecProvider](
+def _build_kernel_params[T: MatvecProvider](
     provider: T,
 ) raises -> KernelParams:
     """Build KernelParams from provider settings. Shared by host and device cross-covariance helpers."""
@@ -239,7 +239,7 @@ fn _build_kernel_params[T: MatvecProvider](
         raise Error("Unknown kernel type: " + String(kernel_type))
 
 
-fn compute_cross_covariance_with_provider[T: MatvecProvider](
+def compute_cross_covariance_with_provider[T: MatvecProvider](
     provider: T,
     x_test_host: HostBuffer[float_dtype],
     m: Int,
@@ -293,7 +293,7 @@ fn compute_cross_covariance_with_provider[T: MatvecProvider](
     return K_cross_host
 
 
-fn compute_cross_covariance_device_with_provider[T: MatvecProvider](
+def compute_cross_covariance_device_with_provider[T: MatvecProvider](
     provider: T,
     x_test_host: HostBuffer[float_dtype],
     m: Int,
@@ -344,7 +344,7 @@ fn compute_cross_covariance_device_with_provider[T: MatvecProvider](
 # Provider-Based LOVE Prediction
 # =============================================================================
 
-fn predict_mean_with_provider[T: MatvecProvider](
+def predict_mean_with_provider[T: MatvecProvider](
     provider: T,
     x_test_host: HostBuffer[float_dtype],
     alpha_device: DeviceBuffer[float_dtype],
@@ -388,7 +388,7 @@ fn predict_mean_with_provider[T: MatvecProvider](
     return mean_host
 
 
-fn predict_variance_love_with_provider[T: MatvecProvider](
+def predict_variance_love_with_provider[T: MatvecProvider](
     provider: T,
     x_test_host: HostBuffer[float_dtype],
     lanczos_root: HostBuffer[float_dtype],  # S [n × r], column-major
@@ -510,7 +510,7 @@ fn predict_variance_love_with_provider[T: MatvecProvider](
     return var_host
 
 
-fn predict_variance_exact_with_provider[T: MatvecProvider, P: ForwardProvider](
+def predict_variance_exact_with_provider[T: MatvecProvider, P: ForwardProvider](
     provider: T,
     adapter: P,
     x_test_host: HostBuffer[float_dtype],
@@ -626,7 +626,7 @@ fn predict_variance_exact_with_provider[T: MatvecProvider, P: ForwardProvider](
     return var_host
 
 
-fn predict_with_provider[T: MatvecProvider](
+def predict_with_provider[T: MatvecProvider](
     provider: T,
     x_test_host: HostBuffer[float_dtype],
     alpha_device: DeviceBuffer[float_dtype],

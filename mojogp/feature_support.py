@@ -212,6 +212,7 @@ MAIN_ROWS: tuple[MatrixRow, ...] = (
     MatrixRow("Kernel Algebra", "nested_composites", "Nested composites"),
     MatrixRow("Kernel Algebra", "multiple_categorical_leaves", "Multiple categorical leaves"),
     MatrixRow("Kernel Algebra", "scaled_categorical_tree", "Scaled categorical-containing trees"),
+    MatrixRow("Kernel Family", "topological_pfk", "Persistence Fisher style kernel"),
     MatrixRow("Mean / Likelihood", "mean_offset", "Constant / learned mean offset"),
     MatrixRow("Noise / Likelihood", "learned_scalar_noise", "Learned scalar homoskedastic noise"),
     MatrixRow("Noise / Likelihood", "learned_per_task_noise", "Learned per-task homoskedastic noise `[T]`"),
@@ -302,6 +303,14 @@ MAIN_MATRIX: dict[str, dict[str, FeatureEntry]] = {
         SURFACE_ICM_CONTINUOUS: FeatureStatus.NA,
         SURFACE_ICM_MIXED: FeatureStatus.UNSUPPORTED,
         SURFACE_LMC_CONTINUOUS: FeatureStatus.NA,
+        SURFACE_LMC_MIXED: FeatureStatus.UNSUPPORTED,
+    }),
+    "topological_pfk": _row({
+        SURFACE_SINGLE_CONTINUOUS: FeatureStatus.IN_DEV,
+        SURFACE_SINGLE_MIXED: FeatureStatus.UNSUPPORTED,
+        SURFACE_ICM_CONTINUOUS: FeatureStatus.UNSUPPORTED,
+        SURFACE_ICM_MIXED: FeatureStatus.UNSUPPORTED,
+        SURFACE_LMC_CONTINUOUS: FeatureStatus.UNSUPPORTED,
         SURFACE_LMC_MIXED: FeatureStatus.UNSUPPORTED,
     }),
     "mean_offset": _row({
@@ -511,6 +520,7 @@ KERNEL_PRIMITIVES: tuple[KernelPrimitive, ...] = (
     KernelPrimitive("Continuous base kernel", "Periodic", FeatureStatus.ALPHA, FeatureStatus.EXP, FeatureStatus.ALPHA, "Less evidence than RBF/Matern"),
     KernelPrimitive("Continuous base kernel", "Linear", FeatureStatus.ALPHA, FeatureStatus.EXP, FeatureStatus.ALPHA, "Dot-product kernel"),
     KernelPrimitive("Continuous base kernel", "Polynomial", FeatureStatus.ALPHA, FeatureStatus.EXP, FeatureStatus.EXP, "Fixed positive integer degree; exact feature-map pathwise within feature cap"),
+    KernelPrimitive("Topological kernel", "PFK", FeatureStatus.IN_DEV, FeatureStatus.UNSUPPORTED, FeatureStatus.UNSUPPORTED, "Internal standalone descriptor route under development"),
     KernelPrimitive("Categorical correlation kernel", "GD", FeatureStatus.EXP, FeatureStatus.EXP, FeatureStatus.EXP, "Mixed surfaces only"),
     KernelPrimitive("Categorical correlation kernel", "CR", FeatureStatus.EXP, FeatureStatus.EXP, FeatureStatus.EXP, "Mixed surfaces only"),
     KernelPrimitive("Categorical correlation kernel", "EHH", FeatureStatus.EXP, FeatureStatus.EXP, FeatureStatus.EXP, "Mixed surfaces only"),
@@ -730,6 +740,8 @@ def guard_kernel_tree_features(surface: str, kernel: object, *, stacklevel: int 
         check_feature_support(TABLE_MAIN, surface, "nested_composites", stacklevel=stacklevel)
     if kernel_tree_categorical_leaf_count(kernel) > 1:
         check_feature_support(TABLE_MAIN, surface, "multiple_categorical_leaves", stacklevel=stacklevel)
+    if kernel_tree_contains_kernel_name(kernel, "PFK"):
+        check_feature_support(TABLE_MAIN, surface, "topological_pfk", stacklevel=stacklevel)
 
 
 def _status(entry: FeatureEntry | FeatureStatus) -> str:

@@ -20,9 +20,14 @@ from tests.shared.benchmarking.environment import (
     requires_cuda,
     assert_gpu_available,
     assert_gpu_was_used,
+    skip_gpytorch_comparator_if_xsmall_over_vram,
 )
 from tests.shared.benchmarking.data_generators import generate_gp_prior_data, SyntheticDataset
-from tests.shared.benchmarking.mojogp_runners import train_mojogp_simple, predict_mojogp_simple
+from tests.shared.benchmarking.mojogp_runners import (
+    predict_mojogp_simple,
+    release_mojogp_result,
+    train_mojogp_simple,
+)
 from tests.shared.benchmarking.gpytorch_models import (
     GPyTorchSingleOutputGP,
     train_gpytorch_model,
@@ -30,6 +35,8 @@ from tests.shared.benchmarking.gpytorch_models import (
     gpytorch_cg_settings,
 )
 from tests.shared.benchmarking.metrics import compute_all_accuracy_metrics
+from tests.shared.subprocess_harness import is_isolated_subprocess_child
+from tests.system.gpytorch_reference_subprocess import run_gpytorch_reference_case
 
 import torch
 import gpytorch
@@ -399,6 +406,24 @@ class TestSingleOutputPredictionAccuracy:
         """Run side-by-side comparison of MojoGP vs GPyTorch."""
         import time
 
+        if not is_isolated_subprocess_child():
+            payload = run_gpytorch_reference_case(
+                payload={
+                    "case": "single_output_comparison",
+                    "kernel": kernel,
+                    "n_train": n_train,
+                    "n_test": n_test,
+                    "d": d,
+                    "n_iterations": n_iterations,
+                    "lr": lr,
+                    "seed": seed,
+                },
+                timeout=900,
+            )
+            for key in ("mojo_mean", "mojo_var", "gpy_mean", "gpy_var", "y_test"):
+                payload[key] = np.asarray(payload[key], dtype=np.float32)
+            return PredictionComparisonResult(**payload)
+
         X_train, X_test, y_train, y_test = self._generate_kernel_specific_data(
             kernel, n_train, n_test, d, seed
         )
@@ -410,6 +435,19 @@ class TestSingleOutputPredictionAccuracy:
         init_kernel_param1 = None
         if kernel == "periodic":
             init_kernel_param1 = 2.0
+
+        print(f"  Training GPyTorch ({kernel})...")
+        gpy_model, gpy_train_result = self._train_gpytorch(
+            X_train, y_train, kernel, n_iterations, lr, seed
+        )
+        gpy_mean, gpy_var, gpy_pred_time = self._predict_gpytorch(gpy_model, X_test)
+        del gpy_model
+        import gc
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize()
 
         print(f"\n  Training MojoGP ({kernel})...")
         mojo_start = time.perf_counter()
@@ -446,12 +484,7 @@ class TestSingleOutputPredictionAccuracy:
         mojo_pred_time = mojo_pred.get("total_time_s", 0.0)
         mojo_mean = mojo_pred["mean"]
         mojo_var = mojo_pred["variance"]
-
-        print(f"  Training GPyTorch ({kernel})...")
-        gpy_model, gpy_train_result = self._train_gpytorch(
-            X_train, y_train, kernel, n_iterations, lr, seed
-        )
-        gpy_mean, gpy_var, gpy_pred_time = self._predict_gpytorch(gpy_model, X_test)
+        release_mojogp_result(mojo_result)
 
         mojo_rmse = float(np.sqrt(np.mean((mojo_mean - y_test) ** 2)))
         gpy_rmse = float(np.sqrt(np.mean((gpy_mean - y_test) ** 2)))
@@ -625,6 +658,7 @@ class TestSingleOutputPredictionAccuracy:
     def test_gpytorch_prediction_accuracy_broad_configs(self, kernel: str, n_train: int, n_test: int, d: int):
         """Full prediction accuracy test - comprehensive coverage."""
         assert_gpu_available()
+        skip_gpytorch_comparator_if_xsmall_over_vram(n_train)
 
         print(f"\n=== Prediction Accuracy: {kernel}, n={n_train}, d={d} ===")
         result = self._run_comparison(kernel, n_train, n_test, d)

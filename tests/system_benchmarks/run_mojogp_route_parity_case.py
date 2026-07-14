@@ -37,7 +37,7 @@ def _handle(payload: dict[str, object], _session) -> dict[str, object]:
         pred = gp.predict(dataset.X_test, variance_method=prediction_mode)
         prediction_time_s = time.perf_counter() - pred_start
         memory_stats = _finish_memory_stats(monitor)
-        result = _build_single_output_result(dataset=dataset, method=method, prediction_mode=prediction_mode, training_time_s=training_time_s, prediction_time_s=prediction_time_s, iterations_run=int(train_result.iterations), memory_stats=memory_stats, mean=np.asarray(pred.mean, dtype=np.float32), variance=np.asarray(pred.variance, dtype=np.float32), params=gp.get_learned_params(), final_nll=float(train_result.nll))
+        result = _build_single_output_result(dataset=dataset, method=method, prediction_mode=prediction_mode, training_time_s=training_time_s, prediction_time_s=prediction_time_s, iterations_run=int(train_result.iterations), training_iter_times_ms=train_result.iter_times_ms, memory_stats=memory_stats, mean=np.asarray(pred.mean, dtype=np.float32), variance=np.asarray(pred.variance, dtype=np.float32), params=gp.get_learned_params(), final_nll=float(train_result.nll))
         benchmark_name = "single_output_route_parity"
     elif case == "multi_output":
         dataset = generate_multi_output_data(n_train=2000, n_test=BENCHMARK_PREDICTION_N_TEST, d=5, num_tasks=3, kernel_type="rbf", task_correlation="medium", seed=5100)

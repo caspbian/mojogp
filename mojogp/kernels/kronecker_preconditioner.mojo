@@ -18,13 +18,13 @@ Probe sampling from N(0, P): O(nrT) per sample.
 Reference: Saatci (2011), "Scalable Inference for Structured Gaussian Process Models"
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt, log
-from buffer import NDBuffer
-from linalg.matmul import matmul as max_matmul
-from collections import Optional
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import sqrt, log
+from .layout_tensor_compat import make_f32_2d_tensor
+from linalg.matmul.vendor.blas import matmul as blas_matmul
+from std.collections import Optional
 
 from .constants import float_dtype
 from .preconditioner_trait import Preconditioner
@@ -37,7 +37,7 @@ from .pivoted_cholesky import kernel_gpu_gaussian
 # GPU Kernels for Kronecker Preconditioner
 # =============================================================================
 
-fn kernel_scale_task_blocks(
+def kernel_scale_task_blocks(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scale_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [T] per-task scales
@@ -55,7 +55,7 @@ fn kernel_scale_task_blocks(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total = nT * num_cols
     
-    if idx >= UInt(total):
+    if idx >= Int(total):
         return
     
     var col = Int(idx) // nT
@@ -65,7 +65,7 @@ fn kernel_scale_task_blocks(
     out_ptr[idx] = scale_ptr[s] * v_ptr[idx]
 
 
-fn kernel_scale_diag_rT(
+def kernel_scale_diag_rT(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [r * T] diagonal values
@@ -79,7 +79,7 @@ fn kernel_scale_diag_rT(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total = rT * num_cols
     
-    if idx >= UInt(total):
+    if idx >= Int(total):
         return
     
     var col = Int(idx) // rT
@@ -88,7 +88,7 @@ fn kernel_scale_diag_rT(
     out_ptr[idx] = diag_ptr[row] * v_ptr[idx]
 
 
-fn kernel_subtract_scaled(
+def kernel_subtract_scaled(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     sub_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -98,13 +98,13 @@ fn kernel_subtract_scaled(
     """out = v - scale * sub."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(total):
+    if idx >= Int(total):
         return
     
     out_ptr[idx] = v_ptr[idx] - scale * sub_ptr[idx]
 
 
-fn kernel_add_scaled_noise(
+def kernel_add_scaled_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L_result_ptr: UnsafePointer[Float32, MutAnyOrigin],
     z_noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -121,7 +121,7 @@ fn kernel_add_scaled_noise(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total = nT * num_cols
     
-    if idx >= UInt(total):
+    if idx >= Int(total):
         return
     
     var col = Int(idx) // nT
@@ -178,10 +178,10 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
     var w_L_result: DeviceBuffer[float_dtype]         # [nT * max_cols] L @ result per task
     var max_num_cols: Int
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
-        owned L_device: DeviceBuffer[float_dtype],
+        var L_device: DeviceBuffer[float_dtype],
         n: Int,
         rank: Int,
         num_tasks: Int,
@@ -218,6 +218,51 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         var nT = n * num_tasks
         var T = num_tasks
         var r = rank
+
+        # D^{-1/2} and D^{1/2} are needed by both the low-rank and diagonal-only paths.
+        var D_inv_sqrt_host = ctx.enqueue_create_host_buffer[float_dtype](T)
+        var D_sqrt_host = ctx.enqueue_create_host_buffer[float_dtype](T)
+        for t in range(T):
+            var noise_t = noise_host.unsafe_ptr()[t]
+            D_inv_sqrt_host[t] = Float32(1.0) / sqrt(noise_t)
+            D_sqrt_host[t] = sqrt(noise_t)
+
+        self.D_inv_sqrt_device = ctx.enqueue_create_buffer[float_dtype](T)
+        self.D_sqrt_device = ctx.enqueue_create_buffer[float_dtype](T)
+        ctx.enqueue_copy(dst_buf=self.D_inv_sqrt_device, src_buf=D_inv_sqrt_host)
+        ctx.enqueue_copy(dst_buf=self.D_sqrt_device, src_buf=D_sqrt_host)
+
+        if r <= 0:
+            self.Sigma_host = HostBuffer[float_dtype](ctx, 1)
+            self.Sigma_host[0] = Float32(0.0)
+            var V_host = ctx.enqueue_create_host_buffer[float_dtype](1)
+            V_host[0] = Float32(0.0)
+            self.V_device = ctx.enqueue_create_buffer[float_dtype](1)
+            ctx.enqueue_copy(dst_buf=self.V_device, src_buf=V_host)
+
+            self.Lambda_tilde_host = HostBuffer[float_dtype](ctx, T)
+            var Q_tilde_host = ctx.enqueue_create_host_buffer[float_dtype](T * T)
+            for i in range(T):
+                self.Lambda_tilde_host[i] = Float32(0.0)
+                for j in range(T):
+                    Q_tilde_host[i * T + j] = Float32(1.0) if i == j else Float32(0.0)
+            self.Q_tilde_device = ctx.enqueue_create_buffer[float_dtype](T * T)
+            ctx.enqueue_copy(dst_buf=self.Q_tilde_device, src_buf=Q_tilde_host)
+
+            var C_inv_diag_host = ctx.enqueue_create_host_buffer[float_dtype](1)
+            C_inv_diag_host[0] = Float32(0.0)
+            self.C_inv_diag_device = ctx.enqueue_create_buffer[float_dtype](1)
+            ctx.enqueue_copy(dst_buf=self.C_inv_diag_device, src_buf=C_inv_diag_host)
+
+            self.log_det_val = Float32(0.0)
+            for t in range(T):
+                self.log_det_val += Float32(n) * log(noise_host.unsafe_ptr()[t])
+            self.w_scaled = ctx.enqueue_create_buffer[float_dtype](nT * max_num_cols)
+            self.w_Lt_v = ctx.enqueue_create_buffer[float_dtype](1)
+            self.w_rotated = ctx.enqueue_create_buffer[float_dtype](1)
+            self.w_L_result = ctx.enqueue_create_buffer[float_dtype](nT * max_num_cols)
+            ctx.synchronize()
+            return
         
         # =====================================================================
         # Step 1: Compute L^T L and eigendecompose
@@ -230,10 +275,10 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         # Row-major interpretation: L is [r, n], L^T is [n, r]
         # We want C = L^T @ L [r, r]
         # In row-major: C[r,r] = L[r,n] @ L[r,n]^T → use transpose_b
-        var L_ndbuf = NDBuffer[DType.float32, 2](self.L_device.unsafe_ptr(), (r, n))
-        var LtL_ndbuf = NDBuffer[DType.float32, 2](LtL_device.unsafe_ptr(), (r, r))
+        var L_ndbuf = make_f32_2d_tensor(self.L_device.unsafe_ptr(), r, n)
+        var LtL_ndbuf = make_f32_2d_tensor(LtL_device.unsafe_ptr(), r, r)
         var opt_ctx = Optional[DeviceContext](ctx)
-        max_matmul[transpose_b=True, target="gpu"](LtL_ndbuf, L_ndbuf, L_ndbuf, opt_ctx)
+        blas_matmul[use_tf32=False](ctx, LtL_ndbuf, L_ndbuf, L_ndbuf, c_row_major=True, transpose_b=True)
         
         # Copy L^T L to host for eigendecomposition
         var LtL_host = ctx.enqueue_create_host_buffer[float_dtype](r * r)
@@ -253,19 +298,6 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         # =====================================================================
         # Step 2: Compute B_tilde and eigendecompose
         # =====================================================================
-        
-        # D^{-1/2} and D^{1/2}
-        var D_inv_sqrt_host = ctx.enqueue_create_host_buffer[float_dtype](T)
-        var D_sqrt_host = ctx.enqueue_create_host_buffer[float_dtype](T)
-        for t in range(T):
-            var noise_t = noise_host.unsafe_ptr()[t]
-            D_inv_sqrt_host[t] = Float32(1.0) / sqrt(noise_t)
-            D_sqrt_host[t] = sqrt(noise_t)
-        
-        self.D_inv_sqrt_device = ctx.enqueue_create_buffer[float_dtype](T)
-        self.D_sqrt_device = ctx.enqueue_create_buffer[float_dtype](T)
-        ctx.enqueue_copy(dst_buf=self.D_inv_sqrt_device, src_buf=D_inv_sqrt_host)
-        ctx.enqueue_copy(dst_buf=self.D_sqrt_device, src_buf=D_sqrt_host)
         
         # B_tilde = D^{-1/2} B D^{-1/2} + jitter * I
         # Jitter stabilizes eigendecomposition for near-singular B matrices
@@ -337,7 +369,7 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         
         ctx.synchronize()
     
-    fn apply_precond(
+    def apply_precond(
         self,
         ctx: DeviceContext,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -376,16 +408,27 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
             nn, T, nT, num_cols,
             grid_dim=(num_blocks,), block_dim=(BLOCK,),
         )
-        
+
+        if r <= 0:
+            ctx.enqueue_function[kernel_scale_task_blocks](
+                out_ptr, self.w_scaled.unsafe_ptr(),
+                self.D_inv_sqrt_device.unsafe_ptr(),
+                nn, T, nT, num_cols,
+                grid_dim=(num_blocks,), block_dim=(BLOCK,),
+            )
+            if sync:
+                ctx.synchronize()
+            return
+
         # Step 2: For each task t, compute L^T @ w_t → w_Lt_v[t*r*num_cols..(t+1)*r*num_cols]
         # L is column-major [n, r] → row-major [r, n]
         # w_t is column-major [n, num_cols] → row-major [num_cols, n]
         # L^T @ w_t [r, num_cols] → row-major [num_cols, r]
         # So: result[num_cols, r] = w_t[num_cols, n] @ L[r, n]^T
-        var L_ndbuf = NDBuffer[DType.float32, 2](self.L_device.unsafe_ptr(), (r, nn))
+        var L_ndbuf = make_f32_2d_tensor(self.L_device.unsafe_ptr(), r, nn)
         
         for t in range(T):
-            var w_t_ptr = self.w_scaled.unsafe_ptr().offset(t * nn)  # Start of task t in each column
+            var w_t_ptr = ((self.w_scaled.unsafe_ptr()) + (t * nn))  # Start of task t in each column
             # For column-major with nT stride, we need to handle the stride properly.
             # Actually, w_scaled is [nT × num_cols] column-major. Task t's data for column c
             # is at offset c * nT + t * nn.
@@ -400,16 +443,16 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
                 # Extract w_t[:,c] into a contiguous buffer (reuse part of w_L_result as temp)
                 var temp_n_ptr = self.w_L_result.unsafe_ptr()  # Reuse as temp
                 ctx.enqueue_function[kernel_copy](
-                    temp_n_ptr, self.w_scaled.unsafe_ptr().offset(src_offset), nn,
+                    temp_n_ptr, ((self.w_scaled.unsafe_ptr()) + (src_offset)), nn,
                     grid_dim=((nn + 255) // 256,), block_dim=(256,),
                 )
                 
                 # L^T @ w_t[:,c]: result[1, r] = w_t[1, n] @ L[r, n]^T
-                var w_t_ndbuf = NDBuffer[DType.float32, 2](temp_n_ptr, (1, nn))
-                var lt_v_ndbuf = NDBuffer[DType.float32, 2](
-                    self.w_Lt_v.unsafe_ptr().offset(dst_offset), (1, r)
+                var w_t_ndbuf = make_f32_2d_tensor(temp_n_ptr, 1, nn)
+                var lt_v_ndbuf = make_f32_2d_tensor(
+                    ((self.w_Lt_v.unsafe_ptr()) + (dst_offset)), 1, r
                 )
-                max_matmul[transpose_b=True, target="gpu"](lt_v_ndbuf, w_t_ndbuf, L_ndbuf, opt_ctx)
+                blas_matmul[use_tf32=False](ctx, lt_v_ndbuf, w_t_ndbuf, L_ndbuf, c_row_major=True, transpose_b=True)
         
         # Step 3-5: Rotate by (Q_tilde^T ⊗ V^T), scale by C^{-1}, rotate back
         # This operates on the [T, r] space for each column.
@@ -489,13 +532,13 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
                 var dst_col_offset = c * nT + t * nn
                 
                 # L @ result_t[:,c]: result[1, n] = result[1, r] @ L[r, n]
-                var result_ndbuf = NDBuffer[DType.float32, 2](
-                    self.w_Lt_v.unsafe_ptr().offset(src_offset), (1, r)
+                var result_ndbuf = make_f32_2d_tensor(
+                    ((self.w_Lt_v.unsafe_ptr()) + (src_offset)), 1, r
                 )
-                var L_result_ndbuf = NDBuffer[DType.float32, 2](
-                    self.w_L_result.unsafe_ptr().offset(dst_col_offset), (1, nn)
+                var L_result_ndbuf = make_f32_2d_tensor(
+                    ((self.w_L_result.unsafe_ptr()) + (dst_col_offset)), 1, nn
                 )
-                max_matmul[target="gpu"](L_result_ndbuf, result_ndbuf, L_ndbuf, opt_ctx)
+                blas_matmul[use_tf32=False](ctx, L_result_ndbuf, result_ndbuf, L_ndbuf, c_row_major=True)
         
         # Step 7: out = D^{-1/2} @ (w - L_result)
         # The Woodbury identity gives M^{-1} v = v - (I_T ⊗ L) C^{-1}_rot (I_T ⊗ L^T) v
@@ -526,14 +569,14 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         if sync:
             ctx.synchronize()
     
-    fn log_det(self, ctx: DeviceContext) raises -> Float32:
+    def log_det(self, ctx: DeviceContext) raises -> Float32:
         """Return precomputed log|P|.
         
         log|P| = n * sum_t log(noise_t) + sum_{j,i} log(1 + os * λ_j * σ_i)
         """
         return self.log_det_val
     
-    fn sample_probes(
+    def sample_probes(
         self,
         ctx: DeviceContext,
         out_device: DeviceBuffer[float_dtype],
@@ -577,11 +620,25 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         # process-global host RNG so repeated training is independent of prior
         # tests or models in the same Python process.
         var z_noise_device = ctx.enqueue_create_buffer[float_dtype](nT * num_probes)
-        var z_rank_device = ctx.enqueue_create_buffer[float_dtype](r * T * num_probes)
         ctx.enqueue_function[kernel_gpu_gaussian](
             z_noise_device.unsafe_ptr(), nT * num_probes, seed_val + UInt64(12345),
             grid_dim=((nT * num_probes + BLOCK - 1) // BLOCK,), block_dim=(BLOCK,),
         )
+
+        if r <= 0:
+            var out_ptr = out_device.unsafe_ptr()
+            var num_blocks = (nT * num_probes + BLOCK - 1) // BLOCK
+            ctx.enqueue_function[kernel_scale_task_blocks](
+                out_ptr, z_noise_device.unsafe_ptr(),
+                self.D_sqrt_device.unsafe_ptr(),
+                nn, T, nT, num_probes,
+                grid_dim=(num_blocks,), block_dim=(BLOCK,),
+            )
+            ctx.synchronize()
+            _ = z_noise_device
+            return
+
+        var z_rank_device = ctx.enqueue_create_buffer[float_dtype](r * T * num_probes)
         ctx.enqueue_function[kernel_gpu_gaussian](
             z_rank_device.unsafe_ptr(), r * T * num_probes, seed_val,
             grid_dim=((r * T * num_probes + BLOCK - 1) // BLOCK,), block_dim=(BLOCK,),
@@ -627,7 +684,7 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         )
         
         # Add C_B[s,t] * L @ z_rank[t] for each task pair
-        var L_ndbuf = NDBuffer[DType.float32, 2](self.L_device.unsafe_ptr(), (r, nn))
+        var L_ndbuf = make_f32_2d_tensor(self.L_device.unsafe_ptr(), r, nn)
         
         # Temp buffer for L @ z_rank_t_p [n]
         var temp_Lz = ctx.enqueue_create_buffer[float_dtype](nn)
@@ -638,11 +695,11 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
                 var z_r_offset = (t * num_probes + p) * r
                 
                 # L @ z_rank_t_p: [1, n] = [1, r] @ [r, n]
-                var z_r_ndbuf = NDBuffer[DType.float32, 2](
-                    z_rank_device.unsafe_ptr().offset(z_r_offset), (1, r)
+                var z_r_ndbuf = make_f32_2d_tensor(
+                    ((z_rank_device.unsafe_ptr()) + (z_r_offset)), 1, r
                 )
-                var Lz_ndbuf = NDBuffer[DType.float32, 2](temp_Lz.unsafe_ptr(), (1, nn))
-                max_matmul[target="gpu"](Lz_ndbuf, z_r_ndbuf, L_ndbuf, opt_ctx)
+                var Lz_ndbuf = make_f32_2d_tensor(temp_Lz.unsafe_ptr(), 1, nn)
+                blas_matmul[use_tf32=False](ctx, Lz_ndbuf, z_r_ndbuf, L_ndbuf, c_row_major=True)
                 
                 # Add C_B[s,t] * L @ z_rank_t_p to out[s*n..(s+1)*n, p] for each task s
                 for s in range(T):
@@ -652,7 +709,7 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
                         # out[out_offset..out_offset+n] += c_b_st * temp_Lz[0..n]
                         var axpy_blocks = (nn + BLOCK - 1) // BLOCK
                         ctx.enqueue_function[_kernel_axpy](
-                            out_ptr.offset(out_offset),
+                            ((out_ptr) + (out_offset)),
                             temp_Lz.unsafe_ptr(),
                             c_b_st,
                             nn,
@@ -666,7 +723,7 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
         _ = z_rank_device
         _ = temp_Lz
     
-    fn get_rank(self) -> Int:
+    def get_rank(self) -> Int:
         """Return the rank of the pivoted Cholesky factor."""
         return self.rank
 
@@ -675,7 +732,7 @@ struct KroneckerPreconditioner(Preconditioner, Copyable, Movable):
 # Helper GPU Kernels
 # =============================================================================
 
-fn _kernel_axpy(
+def _kernel_axpy(
     y_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha: Float32,
@@ -683,7 +740,7 @@ fn _kernel_axpy(
 ) -> None:
     """y += alpha * x."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     y_ptr[idx] += alpha * x_ptr[idx]
 
@@ -692,7 +749,7 @@ fn _kernel_axpy(
 # CPU Eigendecomposition for Small Matrices
 # =============================================================================
 
-fn _symmetric_eigen_cpu(
+def _symmetric_eigen_cpu(
     A_ptr: UnsafePointer[Float32, MutAnyOrigin],
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],
     eigenvalues_ptr: UnsafePointer[Float32, MutAnyOrigin],

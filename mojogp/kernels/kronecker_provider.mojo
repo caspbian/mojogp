@@ -22,9 +22,9 @@ The training loop post-processes the scale gradient to get:
     dNLL/d(outputscale) = sum_t dNLL_t/d(s_t) * lambda_t
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
 
 from .constants import float_dtype
 from .matvec_provider import MatvecProvider
@@ -35,7 +35,7 @@ from .gradient_provider import GradientProvider
 # GPU Kernels for Per-Column Scaling
 # =============================================================================
 
-fn kernel_scale_columns_by_task(
+def kernel_scale_columns_by_task(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_ptr: UnsafePointer[Float32, MutAnyOrigin],   # K_X @ V result (from base provider)
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],       # original V (for noise addition)
@@ -55,7 +55,7 @@ fn kernel_scale_columns_by_task(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total_elements = n * num_tasks * cols_per_task
     
-    if idx >= UInt(total_elements):
+    if idx >= Int(total_elements):
         return
     
     # Compute row and column from linear index (column-major)
@@ -66,7 +66,7 @@ fn kernel_scale_columns_by_task(
     out_ptr[idx] = scale * kx_v_ptr[idx] + noise * v_ptr[idx]
 
 
-fn kernel_scale_columns_by_task_no_noise(
+def kernel_scale_columns_by_task_no_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scales_ptr: UnsafePointer[Float32, MutAnyOrigin],  # T effective scales on device
     n: Int,
@@ -80,7 +80,7 @@ fn kernel_scale_columns_by_task_no_noise(
     var idx = block_idx.x * block_dim.x + thread_idx.x
     var total_elements = n * num_tasks * cols_per_task
     
-    if idx >= UInt(total_elements):
+    if idx >= Int(total_elements):
         return
     
     var col = Int(idx) // n
@@ -88,7 +88,7 @@ fn kernel_scale_columns_by_task_no_noise(
     out_ptr[idx] *= scales_ptr[task]
 
 
-fn kernel_fill_diagonal_scaled(
+def kernel_fill_diagonal_scaled(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     base_diag_value: Float32,  # outputscale from base kernel (should be 1.0)
     scales_ptr: UnsafePointer[Float32, MutAnyOrigin],  # T effective scales
@@ -106,7 +106,7 @@ fn kernel_fill_diagonal_scaled(
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
     diag_ptr[idx] = base_diag_value
@@ -157,9 +157,9 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
     var temp_buffer: DeviceBuffer[float_dtype]  # For K_X @ v intermediate result
     var ctx: DeviceContext
     
-    fn __init__(
+    def __init__(
         out self,
-        owned base_provider: T,
+        var base_provider: Self.T,
         ctx: DeviceContext,
         num_tasks: Int,
         cols_per_task: Int,
@@ -205,7 +205,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         
         ctx.synchronize()
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -249,7 +249,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
             block_dim=(block_size,),
         )
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -317,26 +317,26 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         if sync:
             ctx.synchronize()
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """num_base_kernel_params + 1 (the +1 is the scale gradient).
         
         For isotropic kernels: 2 (lengthscale, outputscale) + 1 (scale) = 3
         """
         return 2 + 1  # lengthscale, outputscale, scale
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return number of data points."""
         return self.base_provider.get_n()
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return GPU device context."""
         return self.ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance sigma^2."""
         return self.noise
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return the diagonal value of K (without noise).
         
         For Kronecker provider, this is the max effective scale (for preconditioner).
@@ -347,7 +347,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
                 max_scale = self.effective_scales.unsafe_ptr()[t]
         return max_scale
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -371,15 +371,15 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
             block_dim=(block_size,),
         )
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data on device."""
         return self.base_provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Kronecker provider doesn't support fused gradients."""
         return False
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -388,10 +388,10 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         """Not supported for Kronecker provider."""
         raise Error("fused_gradient_matvec not supported for KroneckerBatchedProvider")
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -400,7 +400,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn update_scales(
+    def update_scales(
         mut self,
         outputscale: Float32,
         eigenvalues: HostBuffer[float_dtype],
@@ -422,7 +422,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         self.effective_scales_device.enqueue_copy_from(self.effective_scales)
         self.ctx.synchronize()
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance.
         
         Args:
@@ -430,7 +430,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         """
         self.noise = noise
     
-    fn get_effective_scale(self, task_index: Int) -> Float32:
+    def get_effective_scale(self, task_index: Int) -> Float32:
         """Get effective scale s_t for a specific task.
         
         Args:
@@ -441,7 +441,7 @@ struct KroneckerBatchedProvider[T: MatvecProvider & Movable](GradientProvider):
         """
         return self.effective_scales.unsafe_ptr()[task_index]
     
-    fn get_eigenvalue(self, task_index: Int) -> Float32:
+    def get_eigenvalue(self, task_index: Int) -> Float32:
         """Get eigenvalue lambda_t for a specific task.
         
         Args:

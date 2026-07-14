@@ -31,8 +31,8 @@ from .test_scaling_certification_harness import (
 
 ARD_DIM_CONFIGS = {
     "minimal": [(9, 3)],
-    "standard": [(9, 3), (17, 5)],
-    "extensive": [(9, 3), (17, 5), (31, 7)],
+    "standard": [(5, 2), (9, 3), (17, 5)],
+    "extensive": [(5, 2), (9, 3), (17, 5), (31, 7)],
 }
 
 

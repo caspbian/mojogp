@@ -16,11 +16,11 @@ By abstracting these operations into a trait, we can write one BBMM function
 that works with all kernel types via adapter structs.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.id import block_dim, block_idx, thread_idx
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.gpu import block_dim, block_idx, thread_idx
 
 from .kernel_params import KernelParams
-from memory import UnsafePointer
+from std.memory import UnsafePointer
 
 from .matvec_provider import MatvecProvider
 from .composable_kernel import ComposableKernel
@@ -43,7 +43,7 @@ trait ForwardProvider:
     This enables prediction modules to compile without gradient dispatcher imports.
     """
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -52,19 +52,19 @@ trait ForwardProvider:
         """Compute (K + noise*I) @ v for num_cols columns."""
         ...
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         """Return number of data points."""
         ...
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         """Return GPU device context."""
         ...
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         """Return noise variance sigma^2."""
         ...
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Return the diagonal value of K (without noise).
         
         For stationary kernels this is outputscale.
@@ -72,7 +72,7 @@ trait ForwardProvider:
         """
         ...
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -85,7 +85,7 @@ trait ForwardProvider:
         """
         ...
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return pointer to training data on device.
         
         Needed by the preconditioner builder for column extraction.
@@ -105,7 +105,7 @@ trait GradientProvider(ForwardProvider):
     part of num_gradient_params().
     """
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -124,7 +124,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Number of kernel hyperparameters (excluding noise).
         
         Noise gradient is always computed by BBMM (dK/d(noise) = I).
@@ -136,7 +136,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Whether this provider supports fused gradient computation.
         
         When True, fused_gradient_matvec() computes ALL gradient matvecs in a single
@@ -148,7 +148,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -168,7 +168,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         """Whether this provider supports fused ls+os gradient computation.
         
         When True, fused_ls_os_gradient_matvec() computes BOTH the lengthscale
@@ -179,7 +179,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -198,7 +198,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         """Whether this provider supports fused 3-param gradient computation.
         
         When True, fused_3param_gradient_matvec() computes ALL three gradient
@@ -209,7 +209,7 @@ trait GradientProvider(ForwardProvider):
         """
         ...
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -235,7 +235,7 @@ trait GradientProvider(ForwardProvider):
 # GPU Kernel: Fill with constant value
 # =============================================================================
 
-fn kernel_fill_constant_gp(
+def kernel_fill_constant_gp(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     size: Int,
     value: Float32,
@@ -243,7 +243,7 @@ fn kernel_fill_constant_gp(
     """Fill buffer with constant value: dst[i] = value for all i."""
     var idx = block_idx.x * block_dim.x + thread_idx.x
     
-    if idx >= UInt(size):
+    if idx >= Int(size):
         return
     
     dst_ptr[idx] = value
@@ -264,7 +264,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
     """
     var provider: T
     
-    fn __init__(out self, var provider: T):
+    def __init__(out self, var provider: T):
         """Create adapter from a MatvecProvider.
         
         Args:
@@ -272,7 +272,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         """
         self.provider = provider^
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -281,7 +281,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         """Delegate to underlying provider."""
         self.provider.forward_matvec(out_ptr, v_ptr, num_cols)
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -324,7 +324,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         
         self.provider.gradient_matvec(out_ptr, v_ptr, num_cols, param_index, sync)
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Return number of gradient parameters based on kernel type.
         
         - RBF, Matern: 2 (lengthscale, outputscale)
@@ -342,34 +342,34 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
             return 3
         return 2
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """For stationary kernels, diagonal = outputscale."""
         return self.provider.get_outputscale()
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         """Stationary kernels: diagonal is constant = outputscale."""
         self.provider.extract_diagonal(diag_ptr)
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Isotropic kernels don't benefit from fused gradients (only 2-3 params)."""
         return False
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -378,13 +378,13 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         """Not supported for isotropic kernels."""
         raise Error("fused_gradient_matvec not supported for IsotropicGradientAdapter")
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         """Isotropic RBF/Matern support fused ls+os (2-param kernels)."""
         from .constants import KERNEL_TYPE_RBF, KERNEL_TYPE_MATERN12, KERNEL_TYPE_MATERN32, KERNEL_TYPE_MATERN52
         var kt = self.provider.get_kernel_type()
         return kt == KERNEL_TYPE_RBF or kt == KERNEL_TYPE_MATERN12 or kt == KERNEL_TYPE_MATERN32 or kt == KERNEL_TYPE_MATERN52
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -425,13 +425,13 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
             -1,  # isotropic
         )
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         """Isotropic Periodic/RQ support fused 3-param (ls + param1 + os)."""
         from .constants import KERNEL_TYPE_PERIODIC, KERNEL_TYPE_RQ
         var kt = self.provider.get_kernel_type()
         return kt == KERNEL_TYPE_PERIODIC or kt == KERNEL_TYPE_RQ
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -474,7 +474,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
             -1,  # isotropic
         )
     
-    fn update_hyperparams(
+    def update_hyperparams(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -489,7 +489,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         """
         self.provider.update_hyperparams(lengthscale, outputscale, noise)
     
-    fn update_hyperparams_with_param1(
+    def update_hyperparams_with_param1(
         mut self,
         lengthscale: Float32,
         outputscale: Float32,
@@ -506,7 +506,7 @@ struct IsotropicGradientAdapter[T: MatvecProvider & Movable](GradientProvider, M
         """
         self.provider.update_hyperparams_with_param1(lengthscale, outputscale, noise, param1)
     
-    fn update_param2(
+    def update_param2(
         mut self,
         param2: Float32,
     ) raises:
@@ -535,7 +535,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
     var provider: T
     var d: Int  # input dimension
     
-    fn __init__(out self, var provider: T, d: Int):
+    def __init__(out self, var provider: T, d: Int):
         """Create ARD adapter from a MatvecProvider.
         
         Args:
@@ -545,7 +545,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
         self.provider = provider^
         self.d = d
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -554,7 +554,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
         """Delegate to underlying provider."""
         self.provider.forward_matvec(out_ptr, v_ptr, num_cols)
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -589,7 +589,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
         else:
             raise Error("Invalid param_index for ARDGradientAdapter: " + String(param_index))
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """ARD kernels have d+1, d+2, or d+3 params depending on kernel type.
         
         - RBF, Matern, Linear: d per-dim params + outputscale = d+1
@@ -611,30 +611,30 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
         # RBF, Matern, Linear: d + 1
         return self.d + 1
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """For stationary kernels, diagonal = outputscale."""
         return self.provider.get_outputscale()
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         """Stationary kernels: diagonal is constant = outputscale."""
         self.provider.extract_diagonal(diag_ptr)
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """ARD kernels with fused gradient implementations.
         
         RBF, Matern, Linear: d+1 params (d per-dim params + outputscale)
@@ -648,7 +648,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
                 or kt == KERNEL_TYPE_PERIODIC or kt == KERNEL_TYPE_RQ
                 or kt == KERNEL_TYPE_LINEAR or kt == KERNEL_TYPE_POLYNOMIAL)
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -713,10 +713,10 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
             ctx, kernel_type, out_ptr, x_ptr, v_ptr, n, d, num_cols, params
         )
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -725,11 +725,11 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         """ARD kernels use the all-params fused path instead."""
         return False
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -739,7 +739,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
     ) raises:
         raise Error("fused_3param not supported for ARD — use fused_gradient_matvec instead")
     
-    fn update_hyperparams_ard(
+    def update_hyperparams_ard(
         mut self,
         lengthscales_host: UnsafePointer[Float32, MutAnyOrigin],
         outputscale: Float32,
@@ -754,7 +754,7 @@ struct ARDGradientAdapter[T: MatvecProvider & Movable](GradientProvider, Movable
         """
         self.provider.update_hyperparams_ard(lengthscales_host, outputscale, noise)
     
-    fn update_param2(
+    def update_param2(
         mut self,
         param2: Float32,
     ) raises:
@@ -778,7 +778,7 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
     """
     var provider: CompositeProvider[DIM, K, EXTRA_NCOLS]
     
-    fn __init__(out self, var provider: CompositeProvider[DIM, K, EXTRA_NCOLS]):
+    def __init__(out self, var provider: CompositeProvider[DIM, K, EXTRA_NCOLS]):
         """Create adapter from a CompositeProvider.
         
         Args:
@@ -786,7 +786,7 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
         """
         self.provider = provider^
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -795,7 +795,7 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
         """Delegate to underlying provider."""
         self.provider.forward_matvec(out_ptr, v_ptr, num_cols)
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -806,41 +806,41 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
         """Delegate to underlying provider."""
         self.provider.gradient_matvec(out_ptr, v_ptr, num_cols, param_index, sync)
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Composite kernels have K.num_params() gradient parameters."""
         return K.num_params()
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Composite kernels may not have a constant diagonal.
         
         Return a reasonable default; extract_diagonal provides the full vector.
         """
         return Float32(1.0)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         """Delegate to underlying provider."""
         self.provider.extract_diagonal(diag_ptr)
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Composite kernels support fused gradients via K.all_gradients()."""
         return True
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -853,10 +853,10 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
         """
         self.provider.fused_gradient_matvec(out_ptr, v_ptr, num_cols)
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -865,10 +865,10 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -878,7 +878,7 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
     ) raises:
         raise Error("fused_3param not supported for composite kernels")
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -889,7 +889,7 @@ struct CompositeGradientAdapter[DIM: Int, K: ComposableKernel, EXTRA_NCOLS: Int 
         """
         self.provider.update_params(params_host_ptr)
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance on the underlying provider."""
         self.provider.update_noise(noise)
 
@@ -906,7 +906,7 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
     """
     var provider: MaterializedCompositeProvider[DIM, K]
     
-    fn __init__(out self, var provider: MaterializedCompositeProvider[DIM, K]):
+    def __init__(out self, var provider: MaterializedCompositeProvider[DIM, K]):
         """Create adapter from a MaterializedCompositeProvider.
         
         Args:
@@ -914,7 +914,7 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
         """
         self.provider = provider^
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -923,7 +923,7 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
         """Delegate to underlying provider."""
         self.provider.forward_matvec(out_ptr, v_ptr, num_cols)
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -934,41 +934,41 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
         """Delegate to underlying provider."""
         self.provider.gradient_matvec(out_ptr, v_ptr, num_cols, param_index, sync)
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         """Composite kernels have K.num_params() gradient parameters."""
         return K.num_params()
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         """Composite kernels may not have a constant diagonal.
         
         Return a reasonable default; extract_diagonal provides the full vector.
         """
         return Float32(1.0)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         """Delegate to underlying provider (uses cached diagonal)."""
         self.provider.extract_diagonal(diag_ptr)
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         """Materialized composite kernels support fused gradients via K.all_gradients()."""
         return True
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -981,10 +981,10 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
         """
         self.provider.fused_gradient_matvec(out_ptr, v_ptr, num_cols)
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -993,10 +993,10 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
     ) raises:
         raise Error("fused_ls_os not supported")
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1006,7 +1006,7 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
     ) raises:
         raise Error("fused_3param not supported for materialized composite kernels")
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -1017,6 +1017,6 @@ struct MaterializedCompositeGradientAdapter[DIM: Int, K: ComposableKernel](Gradi
         """
         self.provider.update_params(params_host_ptr)
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance on the underlying provider."""
         self.provider.update_noise(noise)

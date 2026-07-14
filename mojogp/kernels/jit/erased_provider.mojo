@@ -8,8 +8,8 @@ Key: fn ptrs are stored as actual function types, not Int. Conversion happens
 once at construction time.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer, alloc
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer, alloc
 
 from kernels.jit.jit_training import JITGradientProvider
 
@@ -18,78 +18,78 @@ from kernels.jit.jit_training import JITGradientProvider
 # Function pointer type aliases (must match kernel .so exports exactly)
 # =============================================================================
 
-alias FwdMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
-                       UnsafePointer[Float32, MutAnyOrigin], Int) raises -> None
+alias FwdMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
+                       UnsafePointer[Float32, MutAnyOrigin], Int) thin raises -> None
 
-alias GradMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
-                        UnsafePointer[Float32, MutAnyOrigin], Int, Int, Bool) raises -> None
+alias GradMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
+                        UnsafePointer[Float32, MutAnyOrigin], Int, Int, Bool) thin raises -> None
 
-alias FusedGradFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
-                       UnsafePointer[Float32, MutAnyOrigin], Int) raises -> None
+alias FusedGradFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
+                       UnsafePointer[Float32, MutAnyOrigin], Int) thin raises -> None
 
-alias FusedLsOsFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias FusedLsOsFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                        UnsafePointer[Float32, MutAnyOrigin],
-                       UnsafePointer[Float32, MutAnyOrigin], Int) raises -> None
+                       UnsafePointer[Float32, MutAnyOrigin], Int) thin raises -> None
 
-alias Fused3PFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias Fused3PFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                      UnsafePointer[Float32, MutAnyOrigin],
                      UnsafePointer[Float32, MutAnyOrigin],
-                     UnsafePointer[Float32, MutAnyOrigin], Int) raises -> None
+                     UnsafePointer[Float32, MutAnyOrigin], Int) thin raises -> None
 
-alias ExtractDiagFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin]) raises -> None
+alias ExtractDiagFn = def(Int, UnsafePointer[Float32, MutAnyOrigin]) thin raises -> None
 
-alias UpdateParamsFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin]) raises -> None
+alias UpdateParamsFn = def(Int, UnsafePointer[Float32, MutAnyOrigin]) thin raises -> None
 
-alias UpdateNoiseFn = fn(Int, Float32) -> None
+alias UpdateNoiseFn = def(Int, Float32) thin -> None
 
-alias GetFloatFn = fn(Int) -> Float32
+alias GetFloatFn = def(Int) thin -> Float32
 
-alias GetIntFn = fn(Int) -> Int
+alias GetIntFn = def(Int) thin -> Int
 
-alias GetPtrFn = fn(Int) -> UnsafePointer[Float32, MutAnyOrigin]
+alias GetPtrFn = def(Int) thin -> UnsafePointer[Float32, MutAnyOrigin]
 
-alias CrossMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias CrossMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                          UnsafePointer[Float32, MutAnyOrigin],
                          UnsafePointer[Float32, MutAnyOrigin],
-                         Int, Int) raises -> None
+                         Int, Int) thin raises -> None
 
-alias FillCrossCovFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias FillCrossCovFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                           UnsafePointer[Float32, MutAnyOrigin],
-                          Int) raises -> None
+                          Int) thin raises -> None
 
-alias ExtractDiagTestFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias ExtractDiagTestFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                              UnsafePointer[Float32, MutAnyOrigin],
-                             Int) raises -> None
+                             Int) thin raises -> None
 
-alias KroneckerGradFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias KroneckerGradFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                            UnsafePointer[Float32, MutAnyOrigin],
                            UnsafePointer[Float32, MutAnyOrigin],
-                           Int, Int, Float32) raises -> None
+                           Int, Int, Float32) thin raises -> None
 
-alias KroneckerFwdFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias KroneckerFwdFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                            UnsafePointer[Float32, MutAnyOrigin],
                            UnsafePointer[Float32, MutAnyOrigin],
                            UnsafePointer[Float32, MutAnyOrigin],
-                           Int, Int, Float32) raises -> None
+                           Int, Int, Float32) thin raises -> None
 
 # Mixed kernel fn ptr aliases
-alias MixedFwdMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias MixedFwdMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                              UnsafePointer[Float32, MutAnyOrigin],
                              UnsafePointer[Int32, MutAnyOrigin],
                              UnsafePointer[Float32, MutAnyOrigin],
                              UnsafePointer[Int32, MutAnyOrigin],
                              UnsafePointer[Int32, MutAnyOrigin],
-                             Int, Int, Float32) raises -> None
+                             Int, Int, Float32) thin raises -> None
 
-alias MixedFusedGradMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias MixedFusedGradMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                                    UnsafePointer[Float32, MutAnyOrigin],
                                    UnsafePointer[Int32, MutAnyOrigin],
                                    UnsafePointer[Float32, MutAnyOrigin],
                                    UnsafePointer[Int32, MutAnyOrigin],
                                    UnsafePointer[Int32, MutAnyOrigin],
-                                   Int, Int) raises -> None
+                                   Int, Int) thin raises -> None
 
-alias MixedCrossMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias MixedCrossMatvecFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Int32, MutAnyOrigin],
@@ -97,21 +97,21 @@ alias MixedCrossMatvecFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Int32, MutAnyOrigin],
                                UnsafePointer[Int32, MutAnyOrigin],
-                               Int, Int, Int) raises -> None
+                               Int, Int, Int) thin raises -> None
 
-alias MixedExtractDiagFn = fn(Int, UnsafePointer[Float32, MutAnyOrigin],
+alias MixedExtractDiagFn = def(Int, UnsafePointer[Float32, MutAnyOrigin],
                                 UnsafePointer[Int32, MutAnyOrigin],
                                 UnsafePointer[Float32, MutAnyOrigin],
                                 UnsafePointer[Int32, MutAnyOrigin],
                                 UnsafePointer[Int32, MutAnyOrigin],
-                                Int) raises -> None
+                                Int) thin raises -> None
 
-alias MixedMaterializeFn = fn(Int,
+alias MixedMaterializeFn = def(Int,
                                UnsafePointer[Int32, MutAnyOrigin],
                                UnsafePointer[Float32, MutAnyOrigin],
                                UnsafePointer[Int32, MutAnyOrigin],
                                UnsafePointer[Int32, MutAnyOrigin],
-                               Int) raises -> None
+                               Int) thin raises -> None
 
 
 # =============================================================================
@@ -119,119 +119,119 @@ alias MixedMaterializeFn = fn(Int,
 # =============================================================================
 
 @always_inline
-fn _cvt_fwd(addr: Int) -> FwdMatvecFn:
+def _cvt_fwd(addr: Int) -> FwdMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[FwdMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_grad(addr: Int) -> GradMatvecFn:
+def _cvt_grad(addr: Int) -> GradMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[GradMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_fused(addr: Int) -> FusedGradFn:
+def _cvt_fused(addr: Int) -> FusedGradFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[FusedGradFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_lsos(addr: Int) -> FusedLsOsFn:
+def _cvt_lsos(addr: Int) -> FusedLsOsFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[FusedLsOsFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_3p(addr: Int) -> Fused3PFn:
+def _cvt_3p(addr: Int) -> Fused3PFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[Fused3PFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_diag(addr: Int) -> ExtractDiagFn:
+def _cvt_diag(addr: Int) -> ExtractDiagFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[ExtractDiagFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_upd(addr: Int) -> UpdateParamsFn:
+def _cvt_upd(addr: Int) -> UpdateParamsFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[UpdateParamsFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_unoise(addr: Int) -> UpdateNoiseFn:
+def _cvt_unoise(addr: Int) -> UpdateNoiseFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[UpdateNoiseFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_getf(addr: Int) -> GetFloatFn:
+def _cvt_getf(addr: Int) -> GetFloatFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[GetFloatFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_geti(addr: Int) -> GetIntFn:
+def _cvt_geti(addr: Int) -> GetIntFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[GetIntFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_getptr(addr: Int) -> GetPtrFn:
+def _cvt_getptr(addr: Int) -> GetPtrFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[GetPtrFn]()[]; s.free(); return r
 
 # No-op fn ptrs for when prediction is not available
-fn _noop_cross_matvec(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_cross_matvec(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                       xtest: UnsafePointer[Float32, MutAnyOrigin],
                       v: UnsafePointer[Float32, MutAnyOrigin],
                       ntest: Int, ncols: Int) raises -> None:
     pass
 
-fn _noop_extract_diag_test(ptr: Int, diag: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_extract_diag_test(ptr: Int, diag: UnsafePointer[Float32, MutAnyOrigin],
                            xtest: UnsafePointer[Float32, MutAnyOrigin],
                            ntest: Int) raises -> None:
     pass
 
-fn _noop_fill_cross_covariance(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_fill_cross_covariance(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                                xtest: UnsafePointer[Float32, MutAnyOrigin],
                                ntest: Int) raises -> None:
     pass
 
 @always_inline
-fn get_noop_cross() -> CrossMatvecFn:
+def get_noop_cross() -> CrossMatvecFn:
     return _noop_cross_matvec
 
 @always_inline
-fn get_noop_diagtest() -> ExtractDiagTestFn:
+def get_noop_diagtest() -> ExtractDiagTestFn:
     return _noop_extract_diag_test
 
 @always_inline
-fn get_noop_fill_cross() -> FillCrossCovFn:
+def get_noop_fill_cross() -> FillCrossCovFn:
     return _noop_fill_cross_covariance
 
-fn _noop_get_noise_mode(ptr: Int) -> Int:
+def _noop_get_noise_mode(ptr: Int) -> Int:
     return 0
 
-fn _noop_get_noise_vector_ptr(ptr: Int) -> UnsafePointer[Float32, MutAnyOrigin]:
-    return UnsafePointer[Float32, MutAnyOrigin]()
+def _noop_get_noise_vector_ptr(ptr: Int) -> UnsafePointer[Float32, MutAnyOrigin]:
+    return UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
 
 @always_inline
-fn get_noop_noise_mode() -> GetIntFn:
+def get_noop_noise_mode() -> GetIntFn:
     return _noop_get_noise_mode
 
 @always_inline
-fn get_noop_noise_vector_ptr() -> GetPtrFn:
+def get_noop_noise_vector_ptr() -> GetPtrFn:
     return _noop_get_noise_vector_ptr
 
 @always_inline
-fn _cvt_cross(addr: Int) -> CrossMatvecFn:
+def _cvt_cross(addr: Int) -> CrossMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[CrossMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_diagtest(addr: Int) -> ExtractDiagTestFn:
+def _cvt_diagtest(addr: Int) -> ExtractDiagTestFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[ExtractDiagTestFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_fill_cross(addr: Int) -> FillCrossCovFn:
+def _cvt_fill_cross(addr: Int) -> FillCrossCovFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[FillCrossCovFn]()[]; s.free(); return r
 
-fn _noop_kron_grad(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_kron_grad(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                    v: UnsafePointer[Float32, MutAnyOrigin],
                    B: UnsafePointer[Float32, MutAnyOrigin],
                    ncols: Int, T: Int, os: Float32) raises -> None:
     pass
 
 @always_inline
-fn get_noop_kron_grad() -> KroneckerGradFn:
+def get_noop_kron_grad() -> KroneckerGradFn:
     return _noop_kron_grad
 
 @always_inline
-fn _cvt_kron_grad(addr: Int) -> KroneckerGradFn:
+def _cvt_kron_grad(addr: Int) -> KroneckerGradFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[KroneckerGradFn]()[]; s.free(); return r
 
-fn _noop_kron_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_kron_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                   v: UnsafePointer[Float32, MutAnyOrigin],
                   B: UnsafePointer[Float32, MutAnyOrigin],
                   noise: UnsafePointer[Float32, MutAnyOrigin],
@@ -239,42 +239,42 @@ fn _noop_kron_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     pass
 
 @always_inline
-fn get_noop_kron_fwd() -> KroneckerFwdFn:
+def get_noop_kron_fwd() -> KroneckerFwdFn:
     return _noop_kron_fwd
 
 @always_inline
-fn _cvt_kron_fwd(addr: Int) -> KroneckerFwdFn:
+def _cvt_kron_fwd(addr: Int) -> KroneckerFwdFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[KroneckerFwdFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_xptr(addr: Int) -> UnsafePointer[Float32, MutAnyOrigin]:
+def _cvt_xptr(addr: Int) -> UnsafePointer[Float32, MutAnyOrigin]:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[UnsafePointer[Float32, MutAnyOrigin]]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_i32ptr(addr: Int) -> UnsafePointer[Int32, MutAnyOrigin]:
+def _cvt_i32ptr(addr: Int) -> UnsafePointer[Int32, MutAnyOrigin]:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[UnsafePointer[Int32, MutAnyOrigin]]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_mixed_fwd(addr: Int) -> MixedFwdMatvecFn:
+def _cvt_mixed_fwd(addr: Int) -> MixedFwdMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[MixedFwdMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_mixed_fused_grad(addr: Int) -> MixedFusedGradMatvecFn:
+def _cvt_mixed_fused_grad(addr: Int) -> MixedFusedGradMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[MixedFusedGradMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_mixed_cross(addr: Int) -> MixedCrossMatvecFn:
+def _cvt_mixed_cross(addr: Int) -> MixedCrossMatvecFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[MixedCrossMatvecFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_mixed_diag(addr: Int) -> MixedExtractDiagFn:
+def _cvt_mixed_diag(addr: Int) -> MixedExtractDiagFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[MixedExtractDiagFn]()[]; s.free(); return r
 
 @always_inline
-fn _cvt_mixed_mat(addr: Int) -> MixedMaterializeFn:
+def _cvt_mixed_mat(addr: Int) -> MixedMaterializeFn:
     var s = alloc[Int](1); s[] = addr; var r = s.bitcast[MixedMaterializeFn]()[]; s.free(); return r
 
-fn _noop_mixed_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_mixed_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                    v: UnsafePointer[Float32, MutAnyOrigin],
                    cat_idx: UnsafePointer[Int32, MutAnyOrigin],
                    corr: UnsafePointer[Float32, MutAnyOrigin],
@@ -283,7 +283,7 @@ fn _noop_mixed_fwd(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                    ncv: Int, ncols: Int, noise: Float32) raises -> None:
     pass
 
-fn _noop_mixed_fused_grad(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_mixed_fused_grad(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                            v: UnsafePointer[Float32, MutAnyOrigin],
                            cat_idx: UnsafePointer[Int32, MutAnyOrigin],
                            corr: UnsafePointer[Float32, MutAnyOrigin],
@@ -292,7 +292,7 @@ fn _noop_mixed_fused_grad(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin
                            ncv: Int, ncols: Int) raises -> None:
     pass
 
-fn _noop_mixed_cross(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_mixed_cross(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                      xtest: UnsafePointer[Float32, MutAnyOrigin],
                      v: UnsafePointer[Float32, MutAnyOrigin],
                      cat_test: UnsafePointer[Int32, MutAnyOrigin],
@@ -303,7 +303,7 @@ fn _noop_mixed_cross(ptr: Int, out_ptr: UnsafePointer[Float32, MutAnyOrigin],
                      ncv: Int, ntest: Int, ncols: Int) raises -> None:
     pass
 
-fn _noop_mixed_diag(ptr: Int, diag: UnsafePointer[Float32, MutAnyOrigin],
+def _noop_mixed_diag(ptr: Int, diag: UnsafePointer[Float32, MutAnyOrigin],
                     cat_idx: UnsafePointer[Int32, MutAnyOrigin],
                     corr: UnsafePointer[Float32, MutAnyOrigin],
                     offs: UnsafePointer[Int32, MutAnyOrigin],
@@ -311,7 +311,7 @@ fn _noop_mixed_diag(ptr: Int, diag: UnsafePointer[Float32, MutAnyOrigin],
                     ncv: Int) raises -> None:
     pass
 
-fn _noop_mixed_mat(ptr: Int,
+def _noop_mixed_mat(ptr: Int,
                    cat_idx: UnsafePointer[Int32, MutAnyOrigin],
                    corr: UnsafePointer[Float32, MutAnyOrigin],
                    offs: UnsafePointer[Int32, MutAnyOrigin],
@@ -320,23 +320,23 @@ fn _noop_mixed_mat(ptr: Int,
     pass
 
 @always_inline
-fn get_noop_mixed_fwd() -> MixedFwdMatvecFn:
+def get_noop_mixed_fwd() -> MixedFwdMatvecFn:
     return _noop_mixed_fwd
 
 @always_inline
-fn get_noop_mixed_fused_grad() -> MixedFusedGradMatvecFn:
+def get_noop_mixed_fused_grad() -> MixedFusedGradMatvecFn:
     return _noop_mixed_fused_grad
 
 @always_inline
-fn get_noop_mixed_cross() -> MixedCrossMatvecFn:
+def get_noop_mixed_cross() -> MixedCrossMatvecFn:
     return _noop_mixed_cross
 
 @always_inline
-fn get_noop_mixed_diag() -> MixedExtractDiagFn:
+def get_noop_mixed_diag() -> MixedExtractDiagFn:
     return _noop_mixed_diag
 
 @always_inline
-fn get_noop_mixed_mat() -> MixedMaterializeFn:
+def get_noop_mixed_mat() -> MixedMaterializeFn:
     return _noop_mixed_mat
 
 
@@ -346,13 +346,13 @@ fn get_noop_mixed_mat() -> MixedMaterializeFn:
 
 struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
     """JITGradientProvider implementation via function pointers.
-    
+
     All kernel-specific operations are forwarded through fn ptrs to the
     kernel .so. Fn ptrs are stored as actual function types (converted once
     at construction, not on every call).
     """
     var provider_ptr: Int
-    
+
     # Immutable fields
     var _ctx: DeviceContext
     var _n: Int
@@ -396,7 +396,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
     var _mixed_materialize: MixedMaterializeFn
     var _has_mixed: Bool
     
-    fn __init__(
+    def __init__(
         out self,
         provider_ptr: Int,
         ctx: DeviceContext,
@@ -468,79 +468,79 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._mixed_materialize = mixed_materialize
         self._has_mixed = has_mixed
     
-    fn __moveinit__(out self, deinit other: Self):
-        self.provider_ptr = other.provider_ptr
-        self._ctx = other._ctx
-        self._n = other._n
-        self._x_ptr = other._x_ptr
-        self._num_gradient_params = other._num_gradient_params
-        self._supports_fused_gradient = other._supports_fused_gradient
-        self._supports_fused_ls_os = other._supports_fused_ls_os
-        self._supports_fused_3param = other._supports_fused_3param
-        self._forward_matvec = other._forward_matvec
-        self._gradient_matvec = other._gradient_matvec
-        self._fused_gradient_matvec = other._fused_gradient_matvec
-        self._fused_ls_os_gradient_matvec = other._fused_ls_os_gradient_matvec
-        self._fused_3param_gradient_matvec = other._fused_3param_gradient_matvec
-        self._extract_diagonal = other._extract_diagonal
-        self._update_params = other._update_params
-        self._update_noise = other._update_noise
-        self._get_noise = other._get_noise
-        self._get_noise_mode = other._get_noise_mode
-        self._get_noise_vector_ptr = other._get_noise_vector_ptr
-        self._get_diagonal_value = other._get_diagonal_value
-        self._cross_matvec = other._cross_matvec
-        self._extract_diagonal_test = other._extract_diagonal_test
-        self._has_prediction = other._has_prediction
-        self._fill_cross_covariance = other._fill_cross_covariance
-        self._has_fill_cross_covariance = other._has_fill_cross_covariance
-        self._kronecker_forward_matvec = other._kronecker_forward_matvec
-        self._kronecker_gradient_matvec = other._kronecker_gradient_matvec
-        self._has_kronecker = other._has_kronecker
-        self._mixed_forward_matvec = other._mixed_forward_matvec
-        self._mixed_fused_gradient_matvec = other._mixed_fused_gradient_matvec
-        self._mixed_cross_matvec = other._mixed_cross_matvec
-        self._mixed_extract_diagonal = other._mixed_extract_diagonal
-        self._mixed_materialize = other._mixed_materialize
-        self._has_mixed = other._has_mixed
+    def __init__(out self, *, deinit move: Self):
+        self.provider_ptr = move.provider_ptr
+        self._ctx = move._ctx
+        self._n = move._n
+        self._x_ptr = move._x_ptr
+        self._num_gradient_params = move._num_gradient_params
+        self._supports_fused_gradient = move._supports_fused_gradient
+        self._supports_fused_ls_os = move._supports_fused_ls_os
+        self._supports_fused_3param = move._supports_fused_3param
+        self._forward_matvec = move._forward_matvec
+        self._gradient_matvec = move._gradient_matvec
+        self._fused_gradient_matvec = move._fused_gradient_matvec
+        self._fused_ls_os_gradient_matvec = move._fused_ls_os_gradient_matvec
+        self._fused_3param_gradient_matvec = move._fused_3param_gradient_matvec
+        self._extract_diagonal = move._extract_diagonal
+        self._update_params = move._update_params
+        self._update_noise = move._update_noise
+        self._get_noise = move._get_noise
+        self._get_noise_mode = move._get_noise_mode
+        self._get_noise_vector_ptr = move._get_noise_vector_ptr
+        self._get_diagonal_value = move._get_diagonal_value
+        self._cross_matvec = move._cross_matvec
+        self._extract_diagonal_test = move._extract_diagonal_test
+        self._has_prediction = move._has_prediction
+        self._fill_cross_covariance = move._fill_cross_covariance
+        self._has_fill_cross_covariance = move._has_fill_cross_covariance
+        self._kronecker_forward_matvec = move._kronecker_forward_matvec
+        self._kronecker_gradient_matvec = move._kronecker_gradient_matvec
+        self._has_kronecker = move._has_kronecker
+        self._mixed_forward_matvec = move._mixed_forward_matvec
+        self._mixed_fused_gradient_matvec = move._mixed_fused_gradient_matvec
+        self._mixed_cross_matvec = move._mixed_cross_matvec
+        self._mixed_extract_diagonal = move._mixed_extract_diagonal
+        self._mixed_materialize = move._mixed_materialize
+        self._has_mixed = move._has_mixed
     
-    fn __copyinit__(out self, other: Self):
-        self.provider_ptr = other.provider_ptr
-        self._ctx = other._ctx
-        self._n = other._n
-        self._x_ptr = other._x_ptr
-        self._num_gradient_params = other._num_gradient_params
-        self._supports_fused_gradient = other._supports_fused_gradient
-        self._supports_fused_ls_os = other._supports_fused_ls_os
-        self._supports_fused_3param = other._supports_fused_3param
-        self._forward_matvec = other._forward_matvec
-        self._gradient_matvec = other._gradient_matvec
-        self._fused_gradient_matvec = other._fused_gradient_matvec
-        self._fused_ls_os_gradient_matvec = other._fused_ls_os_gradient_matvec
-        self._fused_3param_gradient_matvec = other._fused_3param_gradient_matvec
-        self._extract_diagonal = other._extract_diagonal
-        self._update_params = other._update_params
-        self._update_noise = other._update_noise
-        self._get_noise = other._get_noise
-        self._get_noise_mode = other._get_noise_mode
-        self._get_noise_vector_ptr = other._get_noise_vector_ptr
-        self._get_diagonal_value = other._get_diagonal_value
-        self._cross_matvec = other._cross_matvec
-        self._extract_diagonal_test = other._extract_diagonal_test
-        self._has_prediction = other._has_prediction
-        self._fill_cross_covariance = other._fill_cross_covariance
-        self._has_fill_cross_covariance = other._has_fill_cross_covariance
-        self._kronecker_forward_matvec = other._kronecker_forward_matvec
-        self._kronecker_gradient_matvec = other._kronecker_gradient_matvec
-        self._has_kronecker = other._has_kronecker
-        self._mixed_forward_matvec = other._mixed_forward_matvec
-        self._mixed_fused_gradient_matvec = other._mixed_fused_gradient_matvec
-        self._mixed_cross_matvec = other._mixed_cross_matvec
-        self._mixed_extract_diagonal = other._mixed_extract_diagonal
-        self._mixed_materialize = other._mixed_materialize
-        self._has_mixed = other._has_mixed
+    def __init__(out self, *, copy: Self):
+        self.provider_ptr = copy.provider_ptr
+        self._ctx = copy._ctx
+        self._n = copy._n
+        self._x_ptr = copy._x_ptr
+        self._num_gradient_params = copy._num_gradient_params
+        self._supports_fused_gradient = copy._supports_fused_gradient
+        self._supports_fused_ls_os = copy._supports_fused_ls_os
+        self._supports_fused_3param = copy._supports_fused_3param
+        self._forward_matvec = copy._forward_matvec
+        self._gradient_matvec = copy._gradient_matvec
+        self._fused_gradient_matvec = copy._fused_gradient_matvec
+        self._fused_ls_os_gradient_matvec = copy._fused_ls_os_gradient_matvec
+        self._fused_3param_gradient_matvec = copy._fused_3param_gradient_matvec
+        self._extract_diagonal = copy._extract_diagonal
+        self._update_params = copy._update_params
+        self._update_noise = copy._update_noise
+        self._get_noise = copy._get_noise
+        self._get_noise_mode = copy._get_noise_mode
+        self._get_noise_vector_ptr = copy._get_noise_vector_ptr
+        self._get_diagonal_value = copy._get_diagonal_value
+        self._cross_matvec = copy._cross_matvec
+        self._extract_diagonal_test = copy._extract_diagonal_test
+        self._has_prediction = copy._has_prediction
+        self._fill_cross_covariance = copy._fill_cross_covariance
+        self._has_fill_cross_covariance = copy._has_fill_cross_covariance
+        self._kronecker_forward_matvec = copy._kronecker_forward_matvec
+        self._kronecker_gradient_matvec = copy._kronecker_gradient_matvec
+        self._has_kronecker = copy._has_kronecker
+        self._mixed_forward_matvec = copy._mixed_forward_matvec
+        self._mixed_fused_gradient_matvec = copy._mixed_fused_gradient_matvec
+        self._mixed_cross_matvec = copy._mixed_cross_matvec
+        self._mixed_extract_diagonal = copy._mixed_extract_diagonal
+        self._mixed_materialize = copy._mixed_materialize
+        self._has_mixed = copy._has_mixed
     
-    fn clone(self) -> Self:
+    def clone(self) -> Self:
         """Create an explicit copy of this provider."""
         return Self(
             provider_ptr=self.provider_ptr,
@@ -579,7 +579,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
     
     # --- ForwardProvider methods ---
     
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -592,37 +592,37 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._forward_matvec(self.provider_ptr, out_ptr, v_ptr, num_cols)
     
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self._n
     
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self._ctx
     
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self._get_noise(self.provider_ptr)
 
-    fn get_noise_mode(self) -> Int:
+    def get_noise_mode(self) -> Int:
         return self._get_noise_mode(self.provider_ptr)
 
-    fn get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self._get_noise_vector_ptr(self.provider_ptr)
     
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         return self._get_diagonal_value(self.provider_ptr)
     
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self._ctx.synchronize()
         self._extract_diagonal(self.provider_ptr, diag_ptr)
     
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self._x_ptr
     
     # --- GradientProvider methods ---
     
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -633,13 +633,13 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._gradient_matvec(self.provider_ptr, out_ptr, v_ptr, num_cols, param_index, sync)
     
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         return self._num_gradient_params
     
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         return self._supports_fused_gradient
     
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -648,10 +648,10 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._fused_gradient_matvec(self.provider_ptr, out_ptr, v_ptr, num_cols)
     
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return self._supports_fused_ls_os
     
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -661,10 +661,10 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._fused_ls_os_gradient_matvec(self.provider_ptr, ls_out_ptr, os_out_ptr, v_ptr, num_cols)
     
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return self._supports_fused_3param
     
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -677,21 +677,21 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
     
     # --- JITGradientProvider methods ---
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self._update_params(self.provider_ptr, params_host_ptr)
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         self._update_noise(self.provider_ptr, noise)
     
     # --- Prediction methods (optional, check _has_prediction first) ---
     
-    fn has_prediction(self) -> Bool:
+    def has_prediction(self) -> Bool:
         return self._has_prediction
     
-    fn cross_matvec(
+    def cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -703,7 +703,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._cross_matvec(self.provider_ptr, out_ptr, x_test_ptr, v_ptr, n_test, num_cols)
     
-    fn extract_diagonal_test(
+    def extract_diagonal_test(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -713,10 +713,10 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._extract_diagonal_test(self.provider_ptr, diag_ptr, x_test_ptr, n_test)
 
-    fn has_fill_cross_covariance(self) -> Bool:
+    def has_fill_cross_covariance(self) -> Bool:
         return self._has_fill_cross_covariance
 
-    fn fill_cross_covariance(
+    def fill_cross_covariance(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -727,10 +727,10 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
     
     # --- Kronecker methods (optional, check _has_kronecker first) ---
     
-    fn has_kronecker(self) -> Bool:
+    def has_kronecker(self) -> Bool:
         return self._has_kronecker
     
-    fn kronecker_forward_matvec(
+    def kronecker_forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -744,7 +744,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
         self._ctx.synchronize()
         self._kronecker_forward_matvec(self.provider_ptr, out_ptr, v_ptr, B_ptr, noise_ptr, num_cols, T, outputscale)
     
-    fn kronecker_gradient_matvec(
+    def kronecker_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -759,10 +759,10 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
 
     # --- Mixed (continuous × categorical) methods ---
 
-    fn has_mixed(self) -> Bool:
+    def has_mixed(self) -> Bool:
         return self._has_mixed
 
-    fn mixed_forward_matvec(
+    def mixed_forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -782,7 +782,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
             num_cat_vars, num_cols, noise,
         )
 
-    fn mixed_fused_gradient_matvec(
+    def mixed_fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -801,7 +801,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
             num_cat_vars, num_cols,
         )
 
-    fn mixed_cross_matvec(
+    def mixed_cross_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         x_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -823,7 +823,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
             num_cat_vars, n_test, num_cols,
         )
 
-    fn mixed_extract_diagonal(
+    def mixed_extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
         cat_indices: UnsafePointer[Int32, MutAnyOrigin],
@@ -840,7 +840,7 @@ struct ErasedJITProvider(JITGradientProvider, Copyable, Movable):
             num_cat_vars,
         )
 
-    fn mixed_materialize(
+    def mixed_materialize(
         self,
         cat_indices: UnsafePointer[Int32, MutAnyOrigin],
         corr_flat_ptr: UnsafePointer[Float32, MutAnyOrigin],

@@ -10,8 +10,8 @@ The state holds:
 - Parameter offset mapping for gradient computation
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
 from .constants import (
     float_dtype,
     CAT_KERNEL_GD,
@@ -75,7 +75,7 @@ struct CategoricalCorrelationState(Movable):
     # Workspace for hypersphere decomposition (CPU-side)
     var work_host: HostBuffer[float_dtype]
     
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         var levels: List[Int],
@@ -142,7 +142,7 @@ struct CategoricalCorrelationState(Movable):
         _ = offsets_host
         _ = levels_host
     
-    fn upload_categorical_data(
+    def upload_categorical_data(
         mut self,
         c_host: HostBuffer[DType.int32],
     ) raises:
@@ -155,7 +155,8 @@ struct CategoricalCorrelationState(Movable):
         self.ctx.enqueue_copy(self.c_device, c_host)
         self.ctx.synchronize()
     
-    fn update_correlation_matrices(
+    @no_inline
+    def update_correlation_matrices(
         mut self,
         cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -190,7 +191,8 @@ struct CategoricalCorrelationState(Movable):
         self.ctx.enqueue_copy(self.corr_flat_device, self.corr_flat_host)
         self.ctx.synchronize()
     
-    fn compute_gradient_correlation(
+    @no_inline
+    def compute_gradient_correlation(
         self,
         dR_host: HostBuffer[float_dtype],
         cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -251,39 +253,39 @@ struct CategoricalCorrelationState(Movable):
                 for idx in range(L * L):
                     dR_ptr[c_offset + idx] = corr_ptr[c_offset + idx]
     
-    fn get_c_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
+    def get_c_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
         """Get raw pointer to categorical indices on GPU."""
         return self.c_device.unsafe_ptr()
     
-    fn get_corr_flat_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_corr_flat_device_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Get raw pointer to flattened correlation matrices on GPU."""
         return self.corr_flat_device.unsafe_ptr()
     
-    fn get_offsets_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
+    def get_offsets_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
         """Get raw pointer to correlation offsets on GPU."""
         return self.offsets_device.unsafe_ptr()
     
-    fn get_levels_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
+    def get_levels_device_ptr(self) -> UnsafePointer[Int32, MutAnyOrigin]:
         """Get raw pointer to level counts on GPU."""
         return self.levels_device.unsafe_ptr()
     
-    fn get_total_cat_params(self) -> Int:
+    def get_total_cat_params(self) -> Int:
         """Get total number of categorical parameters across all variables."""
         return self.total_cat_params
     
-    fn get_num_cat_vars(self) -> Int:
+    def get_num_cat_vars(self) -> Int:
         """Get number of categorical variables."""
         return self.num_cat_vars
     
-    fn get_param_offset_for_var(self, var_index: Int) -> Int:
+    def get_param_offset_for_var(self, var_index: Int) -> Int:
         """Get parameter offset for a specific variable."""
         return self.param_offsets[var_index]
     
-    fn get_num_params_for_var(self, var_index: Int) -> Int:
+    def get_num_params_for_var(self, var_index: Int) -> Int:
         """Get number of parameters for a specific variable."""
         return num_params_for_variant(self.levels[var_index], self.kernel_types[var_index])
 
-    fn get_corr_stride(self) -> Int:
+    def get_corr_stride(self) -> Int:
         """Get the stride per parameter in the packed gradient buffer.
         
         This is the total flat correlation size: sum of L_v * L_v for all
@@ -295,7 +297,8 @@ struct CategoricalCorrelationState(Movable):
         """
         return self.total_corr_size
 
-    fn compute_all_gradient_correlations(
+    @no_inline
+    def compute_all_gradient_correlations(
         self,
         all_grad_corr_host: HostBuffer[float_dtype],
         cat_params_ptr: UnsafePointer[Float32, MutAnyOrigin],

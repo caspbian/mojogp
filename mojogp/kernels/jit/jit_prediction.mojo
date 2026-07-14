@@ -1,20 +1,22 @@
 """JIT prediction functions using ErasedJITProvider.
 
 Provides mean prediction, LOVE variance, and exact variance for the
-fn-ptr JIT engine path. All operations use fn ptrs from the kernel .so.
+def-ptr JIT engine path. All operations use fn ptrs from the kernel .so.
 
 Architecture:
     kernel .so provides: cross_matvec, extract_diagonal_test, forward_matvec
     engine .so provides: CG solver, preconditioner, Lanczos (this file)
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt, ceildiv
-from os import getenv
-from time import perf_counter_ns
-from buffer import NDBuffer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.memory import AddressSpace, external_memory
+from std.gpu.sync import barrier
+from std.memory import UnsafePointer
+from std.math import sqrt, ceildiv
+from std.os import getenv
+from std.time import perf_counter_ns
+from kernels.layout_tensor_compat import make_f32_2d_tensor
 from linalg.matmul.vendor.blas import matmul as blas_matmul
 
 from kernels.jit.erased_provider import ErasedJITProvider
@@ -31,7 +33,7 @@ from kernels.pivoted_cholesky import (
 from kernels.bbmm_gpu_kernels import scale_columns_by_norms
 from kernels.constants import float_dtype, PROFILING
 from kernels.native_numerics import tridiagonal_eigh_native
-from gpu.profiler import ProfileBlock
+from kernels.profiler_compat import ProfileBlock
 
 
 # =============================================================================
@@ -67,7 +69,7 @@ struct PredictionResultJIT(Movable):
     var variance_time_ns: Int
     var total_time_ns: Int
     
-    fn __init__(out self, var mean: HostBuffer[float_dtype],
+    def __init__(out self, var mean: HostBuffer[float_dtype],
                  var variance: HostBuffer[float_dtype],
                  n_test: Int, has_variance: Bool,
                  exact_block_cols: Int, exact_cross_mode: Int,
@@ -113,32 +115,32 @@ struct PredictionResultJIT(Movable):
         self.variance_time_ns = variance_time_ns
         self.total_time_ns = total_time_ns
     
-    fn __moveinit__(out self, owned other: Self):
-        self.mean = other.mean^
-        self.variance = other.variance^
-        self.n_test = other.n_test
-        self.has_variance = other.has_variance
-        self.exact_block_cols = other.exact_block_cols
-        self.exact_cross_mode = other.exact_cross_mode
-        self.exact_cg_block_count = other.exact_cg_block_count
-        self.exact_cg_total_iterations = other.exact_cg_total_iterations
-        self.exact_cg_max_iterations = other.exact_cg_max_iterations
-        self.exact_alloc_time_ns = other.exact_alloc_time_ns
-        self.exact_cross_time_ns = other.exact_cross_time_ns
-        self.exact_diag_time_ns = other.exact_diag_time_ns
-        self.exact_solve_time_ns = other.exact_solve_time_ns
-        self.exact_post_time_ns = other.exact_post_time_ns
-        self.love_alloc_time_ns = other.love_alloc_time_ns
-        self.love_cross_time_ns = other.love_cross_time_ns
-        self.love_diag_time_ns = other.love_diag_time_ns
-        self.love_post_time_ns = other.love_post_time_ns
-        self.love_cross_strategy = other.love_cross_strategy
-        self.love_cross_chunk_width = other.love_cross_chunk_width
-        self.alpha_time_ns = other.alpha_time_ns
-        self.love_root_cache_used = other.love_root_cache_used
-        self.mean_time_ns = other.mean_time_ns
-        self.variance_time_ns = other.variance_time_ns
-        self.total_time_ns = other.total_time_ns
+    def __init__(out self, *, deinit move: Self):
+        self.mean = move.mean^
+        self.variance = move.variance^
+        self.n_test = move.n_test
+        self.has_variance = move.has_variance
+        self.exact_block_cols = move.exact_block_cols
+        self.exact_cross_mode = move.exact_cross_mode
+        self.exact_cg_block_count = move.exact_cg_block_count
+        self.exact_cg_total_iterations = move.exact_cg_total_iterations
+        self.exact_cg_max_iterations = move.exact_cg_max_iterations
+        self.exact_alloc_time_ns = move.exact_alloc_time_ns
+        self.exact_cross_time_ns = move.exact_cross_time_ns
+        self.exact_diag_time_ns = move.exact_diag_time_ns
+        self.exact_solve_time_ns = move.exact_solve_time_ns
+        self.exact_post_time_ns = move.exact_post_time_ns
+        self.love_alloc_time_ns = move.love_alloc_time_ns
+        self.love_cross_time_ns = move.love_cross_time_ns
+        self.love_diag_time_ns = move.love_diag_time_ns
+        self.love_post_time_ns = move.love_post_time_ns
+        self.love_cross_strategy = move.love_cross_strategy
+        self.love_cross_chunk_width = move.love_cross_chunk_width
+        self.alpha_time_ns = move.alpha_time_ns
+        self.love_root_cache_used = move.love_root_cache_used
+        self.mean_time_ns = move.mean_time_ns
+        self.variance_time_ns = move.variance_time_ns
+        self.total_time_ns = move.total_time_ns
 
 
 @fieldwise_init
@@ -147,7 +149,7 @@ struct IdentityPreconditioner(Preconditioner, Copyable):
 
     var n: Int
 
-    fn apply_precond(
+    def apply_precond(
         self,
         ctx: DeviceContext,
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -167,7 +169,7 @@ struct IdentityPreconditioner(Preconditioner, Copyable):
         if sync:
             ctx.synchronize()
 
-    fn sample_probes(
+    def sample_probes(
         self,
         ctx: DeviceContext,
         out_device: DeviceBuffer[float_dtype],
@@ -185,7 +187,7 @@ struct IdentityPreconditioner(Preconditioner, Copyable):
             block_dim=(256,),
         )
 
-    fn log_det(self, ctx: DeviceContext) raises -> Float32:
+    def log_det(self, ctx: DeviceContext) raises -> Float32:
         _ = self
         _ = ctx
         return Float32(0.0)
@@ -195,7 +197,7 @@ struct IdentityPreconditioner(Preconditioner, Copyable):
 # =============================================================================
 
 
-fn kernel_compute_mean_from_cross[BLOCK: Int](
+def kernel_compute_mean_from_cross[BLOCK: Int](
     mean_ptr: UnsafePointer[Float32, MutAnyOrigin],
     cross_alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     mean_offset: Float32,
@@ -208,7 +210,7 @@ fn kernel_compute_mean_from_cross[BLOCK: Int](
     mean_ptr[i] = cross_alpha_ptr[i] + mean_offset
 
 
-fn kernel_love_variance[BLOCK: Int](
+def kernel_love_variance[BLOCK: Int](
     var_ptr: UnsafePointer[Float32, MutAnyOrigin],
     V_ptr: UnsafePointer[Float32, MutAnyOrigin],
     diag_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -232,7 +234,7 @@ fn kernel_love_variance[BLOCK: Int](
     var_ptr[j] = variance
 
 
-fn kernel_exact_variance[BLOCK: Int](
+def kernel_exact_variance[BLOCK: Int](
     var_ptr: UnsafePointer[Float32, MutAnyOrigin],
     cross_ptr: UnsafePointer[Float32, MutAnyOrigin],
     solve_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -256,11 +258,60 @@ fn kernel_exact_variance[BLOCK: Int](
     var_ptr[j] = variance
 
 
+def kernel_exact_variance_block_reduce[BLOCK: Int](
+    var_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    cross_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    solve_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    diag_test_ptr: UnsafePointer[Float32, MutAnyOrigin],
+    n_train: Int,
+    n_test: Int,
+) -> None:
+    """One block computes one exact predictive variance dot product."""
+    var j = Int(block_idx.x)
+    if j >= n_test:
+        return
+
+    var tid = Int(thread_idx.x)
+    var partial = Float32(0.0)
+    var offset = j * n_train
+    var i = tid
+    while i < n_train:
+        partial += cross_ptr[offset + i] * solve_ptr[offset + i]
+        i += BLOCK
+
+    var scratch = external_memory[
+        Float32,
+        address_space=AddressSpace.SHARED,
+        alignment=16,
+    ]()
+    scratch[tid] = partial
+    barrier()
+
+    var stride = BLOCK // 2
+    while stride > 0:
+        if tid < stride:
+            scratch[tid] += scratch[tid + stride]
+        barrier()
+        stride = stride // 2
+
+    if tid == 0:
+        var variance = diag_test_ptr[j] - scratch[0]
+        if variance < Float32(1e-10):
+            variance = Float32(1e-10)
+        var_ptr[j] = variance
+
+
 alias LOVE_CROSS_STRATEGY_FUSED = 0
 alias LOVE_CROSS_STRATEGY_MATERIALIZE_BLAS = 1
 
 
-fn love_cross_strategy_from_env() -> Int:
+def _has_optional_int_out(ptr: UnsafePointer[Int, MutAnyOrigin]) -> Bool:
+    var addr = Int(ptr)
+    var dangling = Int(UnsafePointer[Int, MutAnyOrigin].unsafe_dangling())
+    return addr != 0 and addr != dangling
+
+
+def love_cross_strategy_from_env() -> Int:
     """Runtime experiment switch for LOVE cross-root multiply strategy."""
     var raw = String(getenv("MOJOGP_LOVE_CROSS_STRATEGY", "fused"))
     if raw == "materialize_blas" or raw == "blas":
@@ -268,7 +319,7 @@ fn love_cross_strategy_from_env() -> Int:
     return LOVE_CROSS_STRATEGY_FUSED
 
 
-fn love_cross_chunk_width_from_env(rank: Int) -> Int:
+def love_cross_chunk_width_from_env(rank: Int) -> Int:
     """Runtime experiment switch for grouping generated cross-matvec chunks."""
     var width: Int
     try:
@@ -284,19 +335,19 @@ fn love_cross_chunk_width_from_env(rank: Int) -> Int:
     return width
 
 
-fn love_reduced_sync_enabled() -> Bool:
+def love_reduced_sync_enabled() -> Bool:
     """Runtime experiment switch for coarser provider-call synchronization."""
     var raw = String(getenv("MOJOGP_LOVE_SYNC_MODE", "safe"))
     return raw == "reduced"
 
 
-fn exact_blocked_blas_enabled() -> Bool:
+def exact_blocked_blas_enabled() -> Bool:
     """Standard exact-prediction wide-RHS matvec, with env opt-out."""
     var raw = String(getenv("MOJOGP_EXACT_BLOCKED_BLAS_MATVEC", "1"))
     return not (raw == "0" or raw == "false" or raw == "no")
 
 
-fn exact_blocked_blas_min_cols() -> Int:
+def exact_blocked_blas_min_cols() -> Int:
     var threshold: Int
     try:
         threshold = Int(getenv("MOJOGP_EXACT_BLOCKED_BLAS_MIN_COLS", "64"))
@@ -307,7 +358,7 @@ fn exact_blocked_blas_min_cols() -> Int:
     return threshold
 
 
-fn exact_blocked_blas_tile_cols(n: Int) -> Int:
+def exact_blocked_blas_tile_cols(n: Int) -> Int:
     var tile_cols: Int
     try:
         tile_cols = Int(getenv("MOJOGP_EXACT_BLOCKED_BLAS_TILE_COLS", "1024"))
@@ -320,7 +371,7 @@ fn exact_blocked_blas_tile_cols(n: Int) -> Int:
     return tile_cols
 
 
-fn kernel_transpose_cross_covariance[BLOCK: Int](
+def kernel_transpose_cross_covariance[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n_train: Int,
@@ -344,7 +395,7 @@ fn kernel_transpose_cross_covariance[BLOCK: Int](
     out_ptr[idx] = in_ptr[train_row * n_test + test_col]
 
 
-fn kernel_transpose_cross_covariance_chunk[BLOCK: Int](
+def kernel_transpose_cross_covariance_chunk[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n_train: Int,
@@ -370,7 +421,7 @@ fn kernel_transpose_cross_covariance_chunk[BLOCK: Int](
     out_ptr[test_row * n_train + train_offset + local_col] = in_ptr[idx]
 
 
-fn kernel_pack_rhs_tile[BLOCK: Int](
+def kernel_pack_rhs_tile[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -389,7 +440,7 @@ fn kernel_pack_rhs_tile[BLOCK: Int](
     out_ptr[idx] = v_ptr[col * n + train_start + local_row]
 
 
-fn kernel_add_inplace[BLOCK: Int](
+def kernel_add_inplace[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     add_ptr: UnsafePointer[Float32, MutAnyOrigin],
     total: Int,
@@ -401,7 +452,7 @@ fn kernel_add_inplace[BLOCK: Int](
     out_ptr[idx] += add_ptr[idx]
 
 
-fn kernel_add_noise_inplace[BLOCK: Int](
+def kernel_add_noise_inplace[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
     total: Int,
@@ -414,7 +465,7 @@ fn kernel_add_noise_inplace[BLOCK: Int](
     out_ptr[idx] += noise * v_ptr[idx]
 
 
-fn kernel_form_lanczos_inv_root[BLOCK: Int](
+def kernel_form_lanczos_inv_root[BLOCK: Int](
     s_ptr: UnsafePointer[Float32, MutAnyOrigin],
     q_ptr: UnsafePointer[Float32, MutAnyOrigin],
     t_inv_sqrt_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -435,7 +486,7 @@ fn kernel_form_lanczos_inv_root[BLOCK: Int](
     s_ptr[col * n + row] = sum_val
 
 
-fn blocked_blas_forward_matvec_jit(
+def blocked_blas_forward_matvec_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -474,7 +525,7 @@ fn blocked_blas_forward_matvec_jit(
 
         provider.fill_cross_covariance(
             K_tile.unsafe_ptr(),
-            provider.get_x_ptr().offset(train_start * dim),
+            ((provider.get_x_ptr()) + (train_start * dim)),
             active_tile_cols,
         )
 
@@ -490,14 +541,14 @@ fn blocked_blas_forward_matvec_jit(
             block_dim=(BLOCK,),
         )
 
-        var V_ndbuf = NDBuffer[DType.float32, 2](
-            V_tile.unsafe_ptr(), (num_cols, active_tile_cols)
+        var V_ndbuf = make_f32_2d_tensor(
+            V_tile.unsafe_ptr(), num_cols, active_tile_cols
         )
-        var K_ndbuf = NDBuffer[DType.float32, 2](
-            K_tile.unsafe_ptr(), (active_tile_cols, n)
+        var K_ndbuf = make_f32_2d_tensor(
+            K_tile.unsafe_ptr(), active_tile_cols, n
         )
-        var tile_out_ndbuf = NDBuffer[DType.float32, 2](
-            tile_out.unsafe_ptr(), (num_cols, n)
+        var tile_out_ndbuf = make_f32_2d_tensor(
+            tile_out.unsafe_ptr(), num_cols, n
         )
         blas_matmul[use_tf32=False](
             ctx,
@@ -546,7 +597,7 @@ struct ExactPredictionBlockedBLASProvider(ForwardProvider, Copyable):
     var dim: Int
     var tile_cols: Int
 
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -563,29 +614,29 @@ struct ExactPredictionBlockedBLASProvider(ForwardProvider, Copyable):
             self.tile_cols,
         )
 
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.base.get_n()
 
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.base.get_ctx()
 
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.base.get_noise()
 
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         return self.base.get_diagonal_value()
 
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self.base.extract_diagonal(diag_ptr)
 
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.base.get_x_ptr()
 
 
-fn build_cross_covariance_from_cross_matvec_fallback_jit(
+def build_cross_covariance_from_cross_matvec_fallback_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -660,7 +711,7 @@ fn build_cross_covariance_from_cross_matvec_fallback_jit(
 # =============================================================================
 
 
-fn kernel_subtract_scalar_pred[BLOCK: Int](
+def kernel_subtract_scalar_pred[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scalar: Float32,
@@ -678,7 +729,7 @@ fn kernel_subtract_scalar_pred[BLOCK: Int](
 # =============================================================================
 
 
-fn solve_single_rhs_deterministic_host_jit[P: ForwardProvider](
+def solve_single_rhs_deterministic_host_jit[P: ForwardProvider](
     provider: P,
     ctx: DeviceContext,
     rhs_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -764,7 +815,7 @@ fn solve_single_rhs_deterministic_host_jit[P: ForwardProvider](
 # =============================================================================
 
 
-fn compute_alpha_jit(
+def compute_alpha_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     y_centered_device: DeviceBuffer[float_dtype],
@@ -806,7 +857,7 @@ fn compute_alpha_jit(
     return alpha_device^
 
 
-fn center_targets_jit(
+def center_targets_jit(
     ctx: DeviceContext,
     y_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n_train: Int,
@@ -830,7 +881,7 @@ fn center_targets_jit(
 # =============================================================================
 
 
-fn predict_mean_jit(
+def predict_mean_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     alpha_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -870,7 +921,7 @@ fn predict_mean_jit(
     return mean_device^
 
 
-fn cross_matvec_specialized_chunks_jit(
+def cross_matvec_specialized_chunks_jit(
     provider: ErasedJITProvider,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_test_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -899,16 +950,16 @@ fn cross_matvec_specialized_chunks_jit(
             chunk_cols = remaining
 
         provider.cross_matvec(
-            out_ptr.offset(col_start * n_test),
+            ((out_ptr) + (col_start * n_test)),
             x_test_device_ptr,
-            v_ptr.offset(col_start * n_train),
+            ((v_ptr) + (col_start * n_train)),
             n_test,
             chunk_cols,
         )
         col_start += chunk_cols
 
 
-fn love_cross_root_materialize_blas_jit(
+def love_cross_root_materialize_blas_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -936,9 +987,9 @@ fn love_cross_root_materialize_blas_jit(
         n_test,
     )
 
-    var K_tensor = NDBuffer[DType.float32, 2](K_cross.unsafe_ptr(), (n_test, n_train))
-    var S_tensor = NDBuffer[DType.float32, 2](inv_root_device_ptr, (rank, n_train))
-    var out_tensor = NDBuffer[DType.float32, 2](out_ptr, (rank, n_test))
+    var K_tensor = make_f32_2d_tensor(K_cross.unsafe_ptr(), n_test, n_train)
+    var S_tensor = make_f32_2d_tensor(inv_root_device_ptr, rank, n_train)
+    var out_tensor = make_f32_2d_tensor(out_ptr, rank, n_test)
     blas_matmul[use_tf32=False](
         ctx, out_tensor, S_tensor, K_tensor,
         c_row_major=True, transpose_a=False, transpose_b=True
@@ -949,7 +1000,7 @@ fn love_cross_root_materialize_blas_jit(
     return True
 
 
-fn populate_test_diagonal_jit(
+def populate_test_diagonal_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     use_diag_provider: Bool,
@@ -971,7 +1022,7 @@ fn populate_test_diagonal_jit(
 # =============================================================================
 
 
-fn compute_lanczos_inv_root_jit[P: ForwardProvider](
+def compute_lanczos_inv_root_jit[P: ForwardProvider](
     provider: P,
     lanczos_iter: Int,
 ) raises -> HostBuffer[float_dtype]:
@@ -1177,7 +1228,7 @@ fn compute_lanczos_inv_root_jit[P: ForwardProvider](
     return S_host
 
 
-fn predict_variance_love_jit(
+def predict_variance_love_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     use_diag_provider: Bool,
@@ -1189,12 +1240,12 @@ fn predict_variance_love_jit(
     cg_tol: Float32,
     precond_rank: Int,
     lanczos_rank: Int,
-    love_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_strategy_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_chunk_width_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
+    love_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_strategy_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_chunk_width_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
 ) raises -> DeviceBuffer[float_dtype]:
     """Compute LOVE variance prediction.
 
@@ -1233,7 +1284,7 @@ fn predict_variance_love_jit(
     return var_device^
 
 
-fn predict_variance_love_from_inv_root_jit(
+def predict_variance_love_from_inv_root_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     use_diag_provider: Bool,
@@ -1243,12 +1294,12 @@ fn predict_variance_love_from_inv_root_jit(
     n_test: Int,
     inv_root_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     rank: Int,
-    love_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_strategy_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    love_cross_chunk_width_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
+    love_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_strategy_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    love_cross_chunk_width_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
 ) raises -> DeviceBuffer[float_dtype]:
     """Compute LOVE variance from a precomputed inverse-root factor."""
     # Step 2: V = K(X_test, X_train) @ S → [rank × n_test]
@@ -1325,17 +1376,17 @@ fn predict_variance_love_from_inv_root_jit(
     ctx.synchronize()
     love_post_time_ns += Int(perf_counter_ns() - post_start)
 
-    if Int(love_alloc_time_ns_out) != 0:
+    if _has_optional_int_out(love_alloc_time_ns_out):
         love_alloc_time_ns_out[] = love_alloc_time_ns
-    if Int(love_cross_time_ns_out) != 0:
+    if _has_optional_int_out(love_cross_time_ns_out):
         love_cross_time_ns_out[] = love_cross_time_ns
-    if Int(love_diag_time_ns_out) != 0:
+    if _has_optional_int_out(love_diag_time_ns_out):
         love_diag_time_ns_out[] = love_diag_time_ns
-    if Int(love_post_time_ns_out) != 0:
+    if _has_optional_int_out(love_post_time_ns_out):
         love_post_time_ns_out[] = love_post_time_ns
-    if Int(love_cross_strategy_out) != 0:
+    if _has_optional_int_out(love_cross_strategy_out):
         love_cross_strategy_out[] = love_cross_strategy
-    if Int(love_cross_chunk_width_out) != 0:
+    if _has_optional_int_out(love_cross_chunk_width_out):
         love_cross_chunk_width_out[] = love_cross_chunk_width
 
     _ = V
@@ -1354,7 +1405,7 @@ alias PREDICT_EXACT_CROSS_CHUNKED_FALLBACK = 2
 alias PREDICT_EXACT_MATRIX_FREE_MAX_BLOCK_COLS = 512
 
 
-fn choose_exact_prediction_block_cols(
+def choose_exact_prediction_block_cols(
     n_test: Int,
     prefer_materialized_multicol: Bool = False,
     exact_block_cols_override: Int = 0,
@@ -1381,7 +1432,7 @@ fn choose_exact_prediction_block_cols(
     return PREDICT_EXACT_MATRIX_FREE_MAX_BLOCK_COLS
 
 
-fn fill_exact_cross_block_jit(
+def fill_exact_cross_block_jit(
     provider: ErasedJITProvider,
     ctx: DeviceContext,
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1415,7 +1466,7 @@ fn fill_exact_cross_block_jit(
     return PREDICT_EXACT_CROSS_CHUNKED_FALLBACK
 
 
-fn solve_exact_cross_block_jit[Q: Preconditioner](
+def solve_exact_cross_block_jit[Q: Preconditioner](
     provider: ErasedJITProvider,
     cross_block_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n_train: Int,
@@ -1491,7 +1542,7 @@ fn solve_exact_cross_block_jit[Q: Preconditioner](
     return result.copy()
 
 
-fn run_exact_variance_blocks_jit[Q: Preconditioner](
+def run_exact_variance_blocks_jit[Q: Preconditioner](
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     use_diag_provider: Bool,
@@ -1534,7 +1585,7 @@ fn run_exact_variance_blocks_jit[Q: Preconditioner](
         if remaining < active_cols:
             active_cols = remaining
 
-        var x_test_block_ptr = x_test_device_ptr.offset(test_start * x_test_dim)
+        var x_test_block_ptr = ((x_test_device_ptr) + (test_start * x_test_dim))
         var alloc_start = perf_counter_ns()
         var K_cross_block = ctx.enqueue_create_buffer[float_dtype](n_train * active_cols)
         var diag_test_block = ctx.enqueue_create_buffer[float_dtype](active_cols)
@@ -1588,15 +1639,16 @@ fn run_exact_variance_blocks_jit[Q: Preconditioner](
 
         var post_start = perf_counter_ns()
         with ProfileBlock[PROFILING]("JIT_predict_exact_post"):
-            ctx.enqueue_function[kernel_exact_variance[VAR_BLOCK]](
-                var_device.unsafe_ptr().offset(test_start),
+            ctx.enqueue_function[kernel_exact_variance_block_reduce[VAR_BLOCK]](
+                ((var_device.unsafe_ptr()) + (test_start)),
                 K_cross_block.unsafe_ptr(),
                 cg_result.solution.unsafe_ptr(),
                 diag_test_block.unsafe_ptr(),
                 n_train,
                 active_cols,
-                grid_dim=((active_cols + VAR_BLOCK - 1) // VAR_BLOCK,),
+                grid_dim=(active_cols,),
                 block_dim=(VAR_BLOCK,),
+                shared_mem_bytes=VAR_BLOCK * 4,
             )
             ctx.synchronize()
         exact_post_time_ns += Int(perf_counter_ns() - post_start)
@@ -1617,7 +1669,7 @@ fn run_exact_variance_blocks_jit[Q: Preconditioner](
     exact_post_time_ns_out[] = exact_post_time_ns
 
 
-fn predict_variance_exact_jit(
+def predict_variance_exact_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     use_diag_provider: Bool,
@@ -1635,14 +1687,14 @@ fn predict_variance_exact_jit(
     exact_block_cols_override: Int,
     exact_block_cols_out: UnsafePointer[Int, MutAnyOrigin],
     exact_cross_mode_out: UnsafePointer[Int, MutAnyOrigin],
-    exact_cg_block_count_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_cg_total_iterations_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_cg_max_iterations_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_solve_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
-    exact_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin](),
+    exact_cg_block_count_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_cg_total_iterations_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_cg_max_iterations_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_alloc_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_cross_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_diag_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_solve_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
+    exact_post_time_ns_out: UnsafePointer[Int, MutAnyOrigin] = UnsafePointer[Int, MutAnyOrigin].unsafe_dangling(),
 ) raises -> DeviceBuffer[float_dtype]:
     """Compute exact variance via CG.
     
@@ -1756,21 +1808,21 @@ fn predict_variance_exact_jit(
     
     exact_block_cols_out[] = block_cols
     exact_cross_mode_out[] = exact_cross_mode_slot[]
-    if Int(exact_cg_block_count_out) != 0:
+    if _has_optional_int_out(exact_cg_block_count_out):
         exact_cg_block_count_out[] = exact_cg_block_count_slot[]
-    if Int(exact_cg_total_iterations_out) != 0:
+    if _has_optional_int_out(exact_cg_total_iterations_out):
         exact_cg_total_iterations_out[] = exact_cg_total_iterations_slot[]
-    if Int(exact_cg_max_iterations_out) != 0:
+    if _has_optional_int_out(exact_cg_max_iterations_out):
         exact_cg_max_iterations_out[] = exact_cg_max_iterations_slot[]
-    if Int(exact_alloc_time_ns_out) != 0:
+    if _has_optional_int_out(exact_alloc_time_ns_out):
         exact_alloc_time_ns_out[] = exact_alloc_time_ns_slot[]
-    if Int(exact_cross_time_ns_out) != 0:
+    if _has_optional_int_out(exact_cross_time_ns_out):
         exact_cross_time_ns_out[] = exact_cross_time_ns_slot[]
-    if Int(exact_diag_time_ns_out) != 0:
+    if _has_optional_int_out(exact_diag_time_ns_out):
         exact_diag_time_ns_out[] = exact_diag_time_ns_slot[]
-    if Int(exact_solve_time_ns_out) != 0:
+    if _has_optional_int_out(exact_solve_time_ns_out):
         exact_solve_time_ns_out[] = exact_solve_time_ns_slot[]
-    if Int(exact_post_time_ns_out) != 0:
+    if _has_optional_int_out(exact_post_time_ns_out):
         exact_post_time_ns_out[] = exact_post_time_ns_slot[]
     exact_cross_mode_slot.free()
     exact_cg_block_count_slot.free()
@@ -1793,7 +1845,7 @@ alias PREDICT_LOVE = 1
 alias PREDICT_EXACT = 2
 
 
-fn predict_jit(
+def predict_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     ctx: DeviceContext,
@@ -1854,7 +1906,7 @@ fn predict_jit(
     return result^
 
 
-fn predict_from_alpha_jit(
+def predict_from_alpha_jit(
     provider: ErasedJITProvider,
     diag_provider: ErasedJITProvider,
     ctx: DeviceContext,
@@ -1874,7 +1926,7 @@ fn predict_from_alpha_jit(
     use_diag_provider: Bool = False,
     prefer_materialized_multicol: Bool = False,
     exact_block_cols_override: Int = 0,
-    cached_inv_root_device_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin](),
+    cached_inv_root_device_ptr: UnsafePointer[Float32, MutAnyOrigin] = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling(),
     cached_inv_root_rank: Int = 0,
     use_cached_inv_root: Bool = False,
     alpha_time_ns: Int = 0,
@@ -2054,7 +2106,7 @@ fn predict_from_alpha_jit(
     _ = mean_device
     _ = var_device
 
-    var total_time_ns = Int(perf_counter_ns() - UInt(effective_total_start))
+    var total_time_ns = Int(perf_counter_ns() - Int(effective_total_start))
     return PredictionResultJIT(
         mean_host^,
         var_host^,

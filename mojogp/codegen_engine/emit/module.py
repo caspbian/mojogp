@@ -23,16 +23,16 @@ def _emit_imports(
     b: MojoBuilder, kernel: IRKernel, kernel_type_str: str, ard_imports: str = ""
 ):
     """Emit all import statements for the generated module."""
-    b.line("from python import Python, PythonObject")
-    b.line("from python.bindings import PythonModuleBuilder")
-    b.line("from gpu.host import DeviceContext, DeviceBuffer, HostBuffer")
-    b.line("from gpu import block_dim, block_idx, thread_idx")
-    b.line("from gpu.sync import barrier")
-    b.line("from gpu.memory import external_memory, AddressSpace")
-    b.line("from memory import UnsafePointer")
+    b.line("from std.python import Python, PythonObject")
+    b.line("from std.python.bindings import PythonModuleBuilder")
+    b.line("from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer")
+    b.line("from std.gpu import block_dim, block_idx, thread_idx")
+    b.line("from std.gpu.sync import barrier")
+    b.line("from std.gpu.memory import external_memory, AddressSpace")
+    b.line("from std.memory import UnsafePointer")
     b.line(collect_math_imports(kernel))
-    b.line("from collections import InlineArray")
-    b.line("from os import abort")
+    b.line("from std.collections import InlineArray")
+    b.line("from std.os import abort")
     b.blank()
     b.comment("Import kernel types")
     b.line("from kernels.composable_kernel import (")
@@ -78,22 +78,20 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
         b.blank()
 
         # Constructor
-        b.line(
-            "fn __init__(out self, owned provider: CompositeProvider[DIM, KernelType]):"
-        )
+        b.line("def __init__(out self, var provider: CompositeProvider[DIM, KernelType]):")
         with b.block():
             b.line("self.provider = provider^")
         b.blank()
 
         # Move constructor
-        b.line("fn __moveinit__(out self, owned other: Self):")
+        b.line("def __init__(out self, *, deinit move: Self):")
         with b.block():
-            b.line("self.provider = other.provider^")
+            b.line("self.provider = move.provider^")
         b.blank()
 
         # Forward matvec — delegates to CompositeProvider (fused kernels optional)
         b.comment("=== FORWARD MATVEC ===")
-        b.line("fn forward_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
+        b.line("def forward_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line(
             "    v_ptr: UnsafePointer[Float32, MutAnyOrigin], num_cols: Int) raises:"
         )
@@ -106,7 +104,7 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
         # Fused gradient matvec
         b.comment("=== FUSED GRADIENT MATVEC ===")
         b.line(
-            "fn fused_gradient_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
+            "def fused_gradient_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
         )
         b.line(
             "    v_ptr: UnsafePointer[Float32, MutAnyOrigin], num_cols: Int) raises:"
@@ -117,7 +115,7 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
 
         # Delegated gradient_matvec
         b.line(
-            "fn gradient_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
+            "def gradient_matvec(self, out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
         )
         b.line("    v_ptr: UnsafePointer[Float32, MutAnyOrigin], num_cols: Int,")
         b.line("    param_index: Int, sync: Bool = True) raises:")
@@ -128,15 +126,15 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
         b.blank()
 
         # Simple trait methods
-        b.line("fn num_gradient_params(self) -> Int: return NPARAMS")
-        b.line("fn supports_fused_gradient(self) -> Bool: return True")
-        b.line("fn supports_fused_ls_os(self) -> Bool: return False")
-        b.line("fn supports_fused_3param(self) -> Bool: return False")
+        b.line("def num_gradient_params(self) -> Int: return NPARAMS")
+        b.line("def supports_fused_gradient(self) -> Bool: return True")
+        b.line("def supports_fused_ls_os(self) -> Bool: return False")
+        b.line("def supports_fused_3param(self) -> Bool: return False")
         b.blank()
 
         # Unsupported fused methods
         b.line(
-            "fn fused_ls_os_gradient_matvec(self, ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
+            "def fused_ls_os_gradient_matvec(self, ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
         )
         b.line("    os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line(
@@ -147,7 +145,7 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
         b.blank()
 
         b.line(
-            "fn fused_3param_gradient_matvec(self, ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
+            "def fused_3param_gradient_matvec(self, ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],"
         )
         b.line("    p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
         b.line("    os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],")
@@ -159,27 +157,27 @@ def _emit_adapter(b: MojoBuilder, num_params: int):
         b.blank()
 
         # ForwardProvider delegation
-        b.line("fn get_n(self) -> Int: return self.provider.n")
-        b.line("fn get_ctx(self) -> DeviceContext: return self.provider.ctx")
-        b.line("fn get_noise(self) -> Float32: return self.provider.noise")
-        b.line("fn get_diagonal_value(self) -> Float32: return Float32(1.0)")
+        b.line("def get_n(self) -> Int: return self.provider.n")
+        b.line("def get_ctx(self) -> DeviceContext: return self.provider.ctx")
+        b.line("def get_noise(self) -> Float32: return self.provider.noise")
+        b.line("def get_diagonal_value(self) -> Float32: return Float32(1.0)")
         b.line(
-            "fn extract_diagonal(self, diag_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:"
+            "def extract_diagonal(self, diag_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:"
         )
         with b.block():
             b.line("self.provider.extract_diagonal(diag_ptr)")
         b.line(
-            "fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]: return self.provider.x_ptr"
+            "def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]: return self.provider.x_ptr"
         )
         b.blank()
 
         # JITGradientProvider methods (param updates)
         b.line(
-            "fn update_params(mut self, params_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:"
+            "def update_params(mut self, params_host_ptr: UnsafePointer[Float32, MutAnyOrigin]) raises:"
         )
         with b.block():
             b.line("self.provider.update_params(params_host_ptr)")
-        b.line("fn update_noise(mut self, noise: Float32):")
+        b.line("def update_noise(mut self, noise: Float32):")
         with b.block():
             b.line("self.provider.update_noise(noise)")
 
@@ -192,7 +190,7 @@ def _emit_train_binding(b: MojoBuilder):
     b.comment("=" * 77)
     b.blank()
     b.line(
-        "fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:"
+        "def train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:"
     )
     with b.block():
         b.line('"""Train GP with this JIT-compiled kernel.')
@@ -208,7 +206,7 @@ def _emit_train_binding(b: MojoBuilder):
         b.blank()
         b.line("var X_np = args[0]")
         b.line("var y_np = args[1]")
-        b.line("var n = Int(X_np.shape[0].__int__())")
+        b.line("var n = Int(py=py=X_np.shape[0])")
         b.blank()
 
         # Optional args
@@ -217,13 +215,13 @@ def _emit_train_binding(b: MojoBuilder):
         b.line("var verbose = False")
         b.line("if len(args) > 2:")
         with b.block():
-            b.line("max_iterations = Int(args[2].__int__())")
+            b.line("max_iterations = Int(py=args[2])")
         b.line("if len(args) > 3:")
         with b.block():
-            b.line("learning_rate = Float32(Float64(args[3]))")
+            b.line("learning_rate = Float32(Float64(py=args[3]))")
         b.line("if len(args) > 4:")
         with b.block():
-            b.line("verbose = Bool(args[4].__bool__())")
+            b.line("verbose = Bool(py=args[4])")
         b.blank()
 
         # Create buffers and copy data
@@ -346,7 +344,7 @@ def emit_module(
     b.comment("=" * 77)
     b.blank()
     b.line("@export")
-    b.line(f"fn PyInit_{module_name}() -> PythonObject:")
+    b.line(f"def PyInit_{module_name}() abi(\"C\") -> PythonObject:")
     with b.block():
         with b.block("try:"):
             b.line(f'var m = PythonModuleBuilder("{module_name}")')
@@ -354,7 +352,7 @@ def emit_module(
             b.line("return m.finalize()")
         with b.block("except e:"):
             b.line(
-                f'return abort[PythonObject]("Failed to init {module_name}: " + String(e))'
+                f'abort("Failed to init {module_name}: " + String(e))'
             )
 
     return b.build()

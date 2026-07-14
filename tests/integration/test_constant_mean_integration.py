@@ -22,12 +22,13 @@ import os
 
 
 def _skip_if_no_lib(module_name: str, build_cmd: str):
-    """Skip test if the public-wrapper runtime is not available."""
-    module_name = "mojogp_jit_engine"
+    """Require the public-wrapper runtime to be available."""
     try:
-        __import__(module_name)
-    except ImportError:
-        pytest.skip(f"{module_name} not built (run: {build_cmd})")
+        from mojogp.loader import load_engine
+
+        load_engine()
+    except Exception as exc:
+        pytest.fail(f"{module_name} runtime is unavailable; run `{build_cmd}`. Error: {exc}")
 
 
 def _generate_shifted_sinusoid(n=2000, d=3, mean_offset=7.0, noise_std=0.1, seed=42):

@@ -6,9 +6,9 @@ isolated in its own module to prevent the Mojo compiler from stack-overflowing.
 Monomorphizes: bbmm_with_precond[MatrixFreeLMCGradientAdapter, LMCPreconditioner]
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import isnan
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import isnan
 
 from .constants import float_dtype
 from .matvec_provider import MaterializedProvider, MatrixFreeProvider
@@ -25,7 +25,7 @@ from .cg_solver import kernel_copy, kernel_dot_batched
 # Preconditioner Rebuild (uses MaterializedProvider for pivoted Cholesky)
 # =============================================================================
 
-fn lmc_rebuild_preconditioner_mf(
+def lmc_rebuild_preconditioner_mf(
     ctx: DeviceContext,
     x_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     all_params_device: DeviceBuffer[float_dtype],
@@ -73,14 +73,14 @@ fn lmc_rebuild_preconditioner_mf(
             ls_scalar = lengthscales.unsafe_ptr()[s]
         var kt = Int(kernel_types.unsafe_ptr()[s])
         var precond_base = MaterializedProvider(
-            ctx, x_device_ptr, all_params_device.unsafe_ptr().offset(s * PARAMS_PER_LATENT),
+            ctx, x_device_ptr, ((all_params_device.unsafe_ptr()) + (s * PARAMS_PER_LATENT)),
             n, dim, kt, use_ard,
             ls_scalar, Float32(1.0), Float32(0.0),
             kernel_params1.unsafe_ptr()[s], kernel_params2.unsafe_ptr()[s],
         )
         if use_ard:
             precond_base.update_hyperparams_ard(
-                lengthscales.unsafe_ptr().offset(s * dim),
+                ((lengthscales.unsafe_ptr()) + (s * dim)),
                 Float32(1.0), Float32(0.0),
             )
         var precond_adapter = IsotropicGradientAdapter(precond_base^)
@@ -121,7 +121,7 @@ fn lmc_rebuild_preconditioner_mf(
 # A_s and Noise Gradient Computation (uses MatrixFreeProvider)
 # =============================================================================
 
-fn _compute_A_and_noise_gradients_mf(
+def _compute_A_and_noise_gradients_mf(
     ctx: DeviceContext,
     x_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
     all_params_device: DeviceBuffer[float_dtype],
@@ -166,30 +166,30 @@ fn _compute_A_and_noise_gradients_mf(
         var kt = Int(kernel_types.unsafe_ptr()[s])
         # Use MatrixFreeProvider instead of MaterializedProvider
         var grad_base = MatrixFreeProvider(
-            ctx, x_device_ptr, all_params_device.unsafe_ptr().offset(s * PARAMS_PER_LATENT),
+            ctx, x_device_ptr, ((all_params_device.unsafe_ptr()) + (s * PARAMS_PER_LATENT)),
             n, dim, kt, use_ard,
             ls_scalar, Float32(1.0), Float32(0.0),
             kernel_params1.unsafe_ptr()[s], kernel_params2.unsafe_ptr()[s],
         )
         if use_ard:
             grad_base.update_hyperparams_ard(
-                lengthscales.unsafe_ptr().offset(s * dim),
+                ((lengthscales.unsafe_ptr()) + (s * dim)),
                 Float32(1.0), Float32(0.0),
             )
         
         for t in range(T):
             ctx.enqueue_function[kernel_copy](
                 temp_v.unsafe_ptr(),
-                result.solution.unsafe_ptr().offset(t * n), n,
+                ((result.solution.unsafe_ptr()) + (t * n)), n,
                 grid_dim=((n + 255) // 256,), block_dim=(256,),
             )
-            grad_base.forward_matvec(kx_alpha.unsafe_ptr().offset(t * n), temp_v.unsafe_ptr(), 1)
+            ((grad_base.forward_matvec(kx_alpha.unsafe_ptr()) + (t * n)), temp_v.unsafe_ptr(), 1)
         
         for i in range(T):
             for j in range(T):
                 ctx.enqueue_function[kernel_dot_batched](
-                    result.solution.unsafe_ptr().offset(i * n),
-                    kx_alpha.unsafe_ptr().offset(j * n),
+                    ((result.solution.unsafe_ptr()) + (i * n)),
+                    ((kx_alpha.unsafe_ptr()) + (j * n)),
                     dot_result_device.unsafe_ptr(), n, 1,
                     grid_dim=(1, 1), block_dim=(256, 1),
                 )
@@ -201,14 +201,14 @@ fn _compute_A_and_noise_gradients_mf(
             for j in range(T):
                 ctx.enqueue_function[kernel_copy](
                     temp_v.unsafe_ptr(),
-                    result.right_factors.unsafe_ptr().offset(k * nT + j * n), n,
+                    ((result.right_factors.unsafe_ptr()) + (k * nT + j * n)), n,
                     grid_dim=((n + 255) // 256,), block_dim=(256,),
                 )
                 grad_base.forward_matvec(kx_rf_j.unsafe_ptr(), temp_v.unsafe_ptr(), 1)
                 
                 for i in range(T):
                     ctx.enqueue_function[kernel_dot_batched](
-                        result.probe_solutions.unsafe_ptr().offset(k * nT + i * n),
+                        ((result.probe_solutions.unsafe_ptr()) + (k * nT + i * n)),
                         kx_rf_j.unsafe_ptr(),
                         dot_result_device.unsafe_ptr(), n, 1,
                         grid_dim=(1, 1), block_dim=(256, 1),
@@ -223,8 +223,8 @@ fn _compute_A_and_noise_gradients_mf(
     # ---- Per-task noise gradients ----
     for t in range(T):
         ctx.enqueue_function[kernel_dot_batched](
-            result.solution.unsafe_ptr().offset(t * n),
-            result.solution.unsafe_ptr().offset(t * n),
+            ((result.solution.unsafe_ptr()) + (t * n)),
+            ((result.solution.unsafe_ptr()) + (t * n)),
             dot_result_device.unsafe_ptr(), n, 1,
             grid_dim=(1, 1), block_dim=(256, 1),
         )
@@ -235,8 +235,8 @@ fn _compute_A_and_noise_gradients_mf(
         var trace_sum = Float32(0.0)
         for k in range(num_probes):
             ctx.enqueue_function[kernel_dot_batched](
-                result.probe_solutions.unsafe_ptr().offset(k * nT + t * n),
-                result.right_factors.unsafe_ptr().offset(k * nT + t * n),
+                ((result.probe_solutions.unsafe_ptr()) + (k * nT + t * n)),
+                ((result.right_factors.unsafe_ptr()) + (k * nT + t * n)),
                 dot_result_device.unsafe_ptr(), n, 1,
                 grid_dim=(1, 1), block_dim=(256, 1),
             )
@@ -256,7 +256,7 @@ fn _compute_A_and_noise_gradients_mf(
 # BBMM Step (Matrix-Free)
 # =============================================================================
 
-fn lmc_bbmm_step_mf(
+def lmc_bbmm_step_mf(
     ctx: DeviceContext,
     lmc_adapter: MatrixFreeLMCGradientAdapter,
     lmc_precond: LMCPreconditioner,

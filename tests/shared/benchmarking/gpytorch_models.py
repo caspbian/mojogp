@@ -48,17 +48,9 @@ from .metrics import compute_all_accuracy_metrics, param_relative_error
 def _direct_iteration_timing_payload(iter_times_s: List[float]) -> Dict[str, Any]:
     iter_times_ms = [float(t * 1000.0) for t in iter_times_s]
     if not iter_times_ms:
-        return {
-            "iter_times_ms": [],
-            "iter_time_min_ms": 0.0,
-            "iter_time_q25_ms": 0.0,
-            "iter_time_mean_ms": 0.0,
-            "iter_time_median_ms": 0.0,
-            "iter_time_q75_ms": 0.0,
-            "iter_time_max_ms": 0.0,
-            "iter_time_p5_ms": 0.0,
-            "iter_time_p95_ms": 0.0,
-        }
+        raise ValueError("Benchmark results must include direct per-iteration timings")
+    if not np.all(np.isfinite(iter_times_ms)):
+        raise ValueError("Direct iteration timings must be finite")
     return {
         "iter_times_ms": iter_times_ms,
         "iter_time_min_ms": float(np.min(iter_times_ms)),
@@ -69,6 +61,7 @@ def _direct_iteration_timing_payload(iter_times_s: List[float]) -> Dict[str, Any
         "iter_time_max_ms": float(np.max(iter_times_ms)),
         "iter_time_p5_ms": float(np.percentile(iter_times_ms, 5)),
         "iter_time_p95_ms": float(np.percentile(iter_times_ms, 95)),
+        "iter_timing_quality": "direct_per_iteration",
     }
 
 
@@ -437,7 +430,7 @@ class GPyTorchSingleOutputGP(ExactGP):
         elif kernel_type == "linear":
             return LinearKernel()
         elif kernel_type == "polynomial":
-            return PolynomialKernel(power=3)
+            return PolynomialKernel(power=2)
         else:
             raise ValueError(f"Unknown kernel type: {kernel_type}")
 
@@ -529,7 +522,7 @@ class GPyTorchCompositeGP(ExactGP):
             elif name == "linear":
                 return ScaleKernel(LinearKernel())
             elif name == "polynomial":
-                return ScaleKernel(PolynomialKernel(power=3))
+                return ScaleKernel(PolynomialKernel(power=2))
             else:
                 raise ValueError(f"Unknown kernel: {name}")
 
@@ -720,6 +713,7 @@ def train_gpytorch_model(
     else:
         settings_context = gpytorch_cholesky_settings()
 
+    _cuda_synchronize_for_tensor(train_x)
     start_time = time.perf_counter()
     try:
         with (
@@ -727,6 +721,7 @@ def train_gpytorch_model(
             capture_linear_cg_stats(lambda: current_phase) as cg_records,
         ):
             for i in range(n_iterations):
+                _cuda_synchronize_for_tensor(train_x)
                 iter_start = time.perf_counter()
                 step_start = len(cg_records)
                 optimizer.zero_grad()
@@ -741,6 +736,7 @@ def train_gpytorch_model(
                     scheduler.step()
 
                 nll = loss.item()
+                _cuda_synchronize_for_tensor(train_x)
                 iter_times_s.append(time.perf_counter() - iter_start)
                 nll_history.append(nll)
                 iterations_run = i + 1
@@ -767,6 +763,7 @@ def train_gpytorch_model(
                     break
             current_phase = "complete"
     finally:
+        _cuda_synchronize_for_tensor(train_x)
         training_time = time.perf_counter() - start_time
 
         if monitor_memory:
@@ -1792,13 +1789,7 @@ def run_gpytorch_benchmark(
         iterations_run=train_result["iterations_run"],
         max_iterations=train_result["max_iterations"],
         early_stopped=train_result["early_stopped"],
-        ms_per_iteration=float(
-            train_result.get(
-                "iter_time_median_ms",
-                (train_result["training_time_s"] / max(train_result["iterations_run"], 1))
-                * 1000,
-            )
-        ),
+        ms_per_iteration=float(train_result.get("iter_time_median_ms") or 0.0),
         iter_time_min_ms=train_result.get("iter_time_min_ms"),
         iter_time_q25_ms=train_result.get("iter_time_q25_ms"),
         iter_time_mean_ms=train_result.get("iter_time_mean_ms"),
@@ -1808,6 +1799,7 @@ def run_gpytorch_benchmark(
         iter_time_p5_ms=train_result.get("iter_time_p5_ms"),
         iter_time_p95_ms=train_result.get("iter_time_p95_ms"),
         iter_times_ms=train_result.get("iter_times_ms"),
+        iter_timing_quality=train_result.get("iter_timing_quality"),
     )
 
     memory_stats = merge_gpytorch_benchmark_memory(

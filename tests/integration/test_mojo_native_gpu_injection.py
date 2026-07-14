@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+
+from mojogp.compiler import _find_mojo_binary_and_env
 
 try:
     import torch
@@ -29,7 +30,11 @@ def _cuda_available() -> bool:
 
 
 def _mojo_available() -> bool:
-    return shutil.which("mojo") is not None
+    try:
+        _find_mojo_binary_and_env()
+    except RuntimeError:
+        return False
+    return True
 
 
 @contextmanager
@@ -99,9 +104,11 @@ def _parse_probe_metrics(stdout: str) -> dict[str, float]:
 def _run_mojo_injection(*, inject_mb: float, hold_s: float) -> dict[str, float]:
     with tempfile.TemporaryDirectory(prefix="mojogp_mojo_injection_") as temp_dir:
         binary_path = Path(temp_dir) / "mojo_gpu_allocation_probe"
+        mojo_bin, mojo_env = _find_mojo_binary_and_env()
         build = subprocess.run(
-            ["mojo", "build", str(MOJO_SCRIPT), "-o", str(binary_path)],
+            [mojo_bin, "build", str(MOJO_SCRIPT), "-o", str(binary_path)],
             cwd=str(PROJECT_ROOT),
+            env=mojo_env,
             capture_output=True,
             text=True,
             timeout=120,
@@ -112,6 +119,7 @@ def _run_mojo_injection(*, inject_mb: float, hold_s: float) -> dict[str, float]:
             )
 
         env = os.environ.copy()
+        env.update(mojo_env)
         env["MOJOGP_TEST_MOJO_GPU_INJECT_MB"] = str(int(inject_mb))
         env["MOJOGP_TEST_MOJO_GPU_HOLD_S"] = f"{hold_s:.2f}"
         proc = subprocess.run(
@@ -153,8 +161,9 @@ def _run_mojo_injection(*, inject_mb: float, hold_s: float) -> dict[str, float]:
         }
 
 
-@pytest.mark.skipif(not (_cuda_available() and _mojo_available()), reason="CUDA GPU and mojo required")
 def test_native_mojo_gpu_allocation_probe_reports_memory_delta():
+    assert _cuda_available(), "CUDA GPU required"
+    assert _mojo_available(), "Mojo required"
     inject_mb = 128.0
     mem = _run_mojo_injection(inject_mb=inject_mb, hold_s=0.15)
     assert mem["requested_mb"] == inject_mb
@@ -162,8 +171,9 @@ def test_native_mojo_gpu_allocation_probe_reports_memory_delta():
     assert mem["delta_mb"] >= inject_mb * 0.9, mem
 
 
-@pytest.mark.skipif(not (_cuda_available() and _mojo_available()), reason="CUDA GPU and mojo required")
 def test_native_mojo_gpu_allocation_probe_scales_with_requested_size():
+    assert _cuda_available(), "CUDA GPU required"
+    assert _mojo_available(), "Mojo required"
     small = _run_mojo_injection(inject_mb=64.0, hold_s=0.15)
     large = _run_mojo_injection(inject_mb=256.0, hold_s=0.15)
     assert small["delta_mb"] > 0, small

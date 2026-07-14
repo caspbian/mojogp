@@ -9,11 +9,11 @@ This module provides prediction capabilities for composite kernels:
 These functions work with CompositeProvider[DIM, K] instead of the MatvecProvider trait.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt, log
-from random import random_float64
-from collections import Optional
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt, log
+from std.random import random_float64
+from std.collections import Optional
 
 from .composable_kernel import ComposableKernel
 from .composite_provider import CompositeProvider
@@ -42,7 +42,7 @@ struct LanczosRootResultComposite(Copyable):
     var rank: Int
     var n: Int
     
-    fn __init__(out self, root: HostBuffer[float_dtype], rank: Int, n: Int):
+    def __init__(out self, root: HostBuffer[float_dtype], rank: Int, n: Int):
         self.root = root
         self.rank = rank
         self.n = n
@@ -60,8 +60,7 @@ struct PredictionResultComposite(Copyable):
     var variance: HostBuffer[float_dtype]
     var n_test: Int
     var has_variance: Bool
-    
-    fn __init__(out self, mean: HostBuffer[float_dtype], variance: HostBuffer[float_dtype], 
+    def __init__(out self, mean: HostBuffer[float_dtype], variance: HostBuffer[float_dtype],
                 n_test: Int, has_variance: Bool):
         self.mean = mean
         self.variance = variance
@@ -80,7 +79,7 @@ alias LANCZOS_BREAKDOWN_TOL = Float32(1e-10)  # Tolerance for Lanczos breakdown
 # Lanczos Root for Composite Kernels
 # =============================================================================
 
-fn compute_lanczos_root_composite[DIM: Int, K: ComposableKernel](
+def compute_lanczos_root_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     lanczos_iter: Int = 20,
 ) raises -> LanczosRootResultComposite:
@@ -290,7 +289,7 @@ fn compute_lanczos_root_composite[DIM: Int, K: ComposableKernel](
 # CG Solve for Prediction (alpha = K^{-1} @ y)
 # =============================================================================
 
-fn cg_solve_composite[DIM: Int, K: ComposableKernel](
+def cg_solve_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     rhs_host: HostBuffer[float_dtype],
     max_iter: Int = 100,
@@ -397,7 +396,7 @@ fn cg_solve_composite[DIM: Int, K: ComposableKernel](
     return x_host
 
 
-fn cg_solve_composite_preconditioned[DIM: Int, K: ComposableKernel](
+def cg_solve_composite_preconditioned[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     rhs_host: HostBuffer[float_dtype],
     precond: PivotedCholeskyPrecond,
@@ -532,7 +531,7 @@ fn cg_solve_composite_preconditioned[DIM: Int, K: ComposableKernel](
 # Mean Prediction
 # =============================================================================
 
-fn predict_mean_composite[DIM: Int, K: ComposableKernel](
+def predict_mean_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     x_test_host: UnsafePointer[Float32, MutAnyOrigin],
     n_test: Int,
@@ -587,7 +586,7 @@ fn predict_mean_composite[DIM: Int, K: ComposableKernel](
 # LOVE Variance Prediction
 # =============================================================================
 
-fn predict_variance_love_composite[DIM: Int, K: ComposableKernel](
+def predict_variance_love_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     x_test_host: UnsafePointer[Float32, MutAnyOrigin],
     n_test: Int,
@@ -693,7 +692,7 @@ fn predict_variance_love_composite[DIM: Int, K: ComposableKernel](
 # Exact CG Variance Prediction
 # =============================================================================
 
-fn predict_variance_exact_composite[DIM: Int, K: ComposableKernel](
+def predict_variance_exact_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     x_test_host: UnsafePointer[Float32, MutAnyOrigin],
     n_test: Int,
@@ -920,7 +919,7 @@ fn predict_variance_exact_composite[DIM: Int, K: ComposableKernel](
 # Combined Prediction (Mean + Variance) with method selection
 # =============================================================================
 
-fn predict_composite_with_method[DIM: Int, K: ComposableKernel](
+def predict_composite_with_method[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     x_test_host: UnsafePointer[Float32, MutAnyOrigin],
     n_test: Int,
@@ -983,7 +982,7 @@ fn predict_composite_with_method[DIM: Int, K: ComposableKernel](
 # Combined Prediction (Mean + Variance) — LOVE only (original)
 # =============================================================================
 
-fn predict_composite[DIM: Int, K: ComposableKernel](
+def predict_composite[DIM: Int, K: ComposableKernel](
     provider: CompositeProvider[DIM, K],
     x_test_host: UnsafePointer[Float32, MutAnyOrigin],
     n_test: Int,

@@ -25,6 +25,7 @@ from .schedule import plan_schedule, ScheduleConfig
 from .emit import emit_module
 from .emit.fn_ptr_module import emit_fn_ptr_module as _emit_fn_ptr_module
 from mojogp.kernel import KernelType
+from mojogp.compiler import get_mojo_toolchain_identity
 
 
 def _resolve_ard(kernel, dim: int):
@@ -248,7 +249,8 @@ def generate_hash(kernel, dim: int) -> str:
     """
     kernel = _resolve_ard(kernel, dim)
 
-    # Include engine version in hash to invalidate cache on engine changes
-    engine_version = "engine_v11"
-    key = f"{engine_version}_{kernel.to_mojo_type()}_{dim}"
+    # Include engine and toolchain versions to invalidate stale native caches.
+    engine_version = "engine_v12"
+    toolchain_identity = get_mojo_toolchain_identity()
+    key = f"{engine_version}_{toolchain_identity}_{kernel.to_mojo_type()}_{dim}"
     return hashlib.sha256(key.encode()).hexdigest()[:16]

@@ -10,7 +10,7 @@ the ExactGP API with kernel tree composition. Validates:
 6. Multiple categorical variables with different level counts
 
 Key features:
-- Uses n >= 500 for all tests (up to 2000)
+- Uses n >= 2000 for all GP-training tests
 - Generates data from a known mixed continuous + categorical GP
 - Compares predictions to true function values
 - Tests dimension relevance recovery with ARD + categorical
@@ -32,7 +32,7 @@ from mojogp.gp import MixedTrainingResult
 # Configuration
 # =============================================================================
 
-MIN_N = 500
+MIN_N = 2000
 MAX_N = 2000
 
 
@@ -296,38 +296,33 @@ CAT_KERNEL_VARIANTS = ["gd", "cr", "ehh", "hh", "fe"]
 # Format: (cat_kernel, cont_kernel_str, n, cont_dim, cat_levels, method)
 MINIMAL_CONFIGS = [
     # Core: EHH (recommended) with RBF, materialized
-    ("ehh", "rbf", 500, 3, [3], "materialized"),
+    ("ehh", "rbf", 2000, 3, [3], "materialized"),
     # Core: GD (simplest) with RBF, materialized
-    ("gd", "rbf", 500, 3, [3], "materialized"),
+    ("gd", "rbf", 2000, 3, [3], "materialized"),
 ]
 
 MODERATE_CONFIGS = MINIMAL_CONFIGS + [
     # Other kernel variants
-    ("cr", "rbf", 500, 3, [3], "materialized"),
-    ("hh", "rbf", 500, 3, [3], "materialized"),
-    ("fe", "rbf", 500, 3, [3], "materialized"),
+    ("cr", "rbf", 2000, 3, [3], "materialized"),
+    ("hh", "rbf", 2000, 3, [3], "materialized"),
+    ("fe", "rbf", 2000, 3, [3], "materialized"),
     # Matrix-free method
-    ("ehh", "rbf", 500, 3, [3], "matrix_free"),
+    ("ehh", "rbf", 2000, 3, [3], "matrix_free"),
     # Multiple categorical variables
-    ("ehh", "rbf", 500, 3, [3, 4], "materialized"),
-    # Larger dataset
-    ("ehh", "rbf", 1000, 3, [3], "materialized"),
+    ("ehh", "rbf", 2000, 3, [3, 4], "materialized"),
 ]
 
 FULL_CONFIGS = MODERATE_CONFIGS + [
     # Composite continuous kernels
-    ("ehh", "rbf+matern52", 500, 3, [3], "materialized"),
-    ("ehh", "rbf*matern52", 500, 3, [3], "materialized"),
+    ("ehh", "rbf+matern52", 2000, 3, [3], "materialized"),
+    ("ehh", "rbf*matern52", 2000, 3, [3], "materialized"),
     # Higher dimensional
-    ("ehh", "rbf", 500, 5, [3, 4], "materialized"),
+    ("ehh", "rbf", 2000, 5, [3, 4], "materialized"),
     # More levels
-    ("ehh", "rbf", 500, 3, [5], "materialized"),
-    ("ehh", "rbf", 500, 3, [3, 4, 5], "materialized"),
-    # Larger scale
-    ("ehh", "rbf", 1500, 3, [3], "materialized"),
-    ("ehh", "rbf", 2000, 3, [3], "materialized"),
+    ("ehh", "rbf", 2000, 3, [5], "materialized"),
+    ("ehh", "rbf", 2000, 3, [3, 4, 5], "materialized"),
     # Matrix-free at scale
-    ("ehh", "rbf", 1000, 3, [3], "matrix_free"),
+    ("ehh", "rbf", 2000, 3, [3], "matrix_free"),
 ]
 
 

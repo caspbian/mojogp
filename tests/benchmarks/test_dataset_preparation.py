@@ -4,7 +4,13 @@ from tests.benchmarks.dataset_preparation import (
     prepare_multi_output_scaling_dataset,
     prepare_single_output_scaling_dataset,
 )
-from tests.benchmarks.preflight import ContainerMetadata, GitMetadata, ProfilingMetadata, utc_now_iso
+from tests.benchmarks.preflight import (
+    ContainerMetadata,
+    GitMetadata,
+    ProfilingMetadata,
+    ToolchainPackageMetadata,
+    utc_now_iso,
+)
 from tests.benchmarks.runtime import BenchmarkRuntimeContext
 from tests.benchmarks.session_store import BenchmarkSessionRecord
 
@@ -43,6 +49,7 @@ def _context(benchmark_store):
         git=git,
         container=ContainerMetadata(),
         profiling=profiling,
+        toolchain=ToolchainPackageMetadata(),
         started_at=utc_now_iso(),
     )
 

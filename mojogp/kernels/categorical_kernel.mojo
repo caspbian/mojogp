@@ -13,8 +13,8 @@ The overall categorical kernel is: k_cat(c_r, c_s) = prod_i R_i[c_r^i, c_s^i]
 Reference: arXiv:2211.08262v4, Equations 7-15
 """
 
-from math import exp as math_exp, sqrt, sin, cos, log
-from memory import UnsafePointer
+from std.math import exp as math_exp, sqrt, sin, cos, log
+from std.memory import UnsafePointer
 from .constants import (
     CAT_KERNEL_GD,
     CAT_KERNEL_CR,
@@ -30,7 +30,7 @@ from .constants import (
 # GD (Gower Distance) Kernel
 # ============================================================================
 
-fn compute_gd_correlation(
+def compute_gd_correlation(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta: Float32,
     L: Int,
@@ -56,7 +56,7 @@ fn compute_gd_correlation(
                 R_ptr[i * L + j] = off_diag
 
 
-fn compute_gd_gradient(
+def compute_gd_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta: Float32,
     L: Int,
@@ -83,7 +83,7 @@ fn compute_gd_gradient(
 # CR (Continuous Relaxation) Kernel
 # ============================================================================
 
-fn compute_cr_correlation(
+def compute_cr_correlation(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -107,7 +107,7 @@ fn compute_cr_correlation(
                 R_ptr[i * L + j] = math_exp(-(theta_ptr[i] + theta_ptr[j]))
 
 
-fn compute_cr_gradient(
+def compute_cr_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -140,7 +140,7 @@ fn compute_cr_gradient(
 # Hypersphere Decomposition (shared by EHH, HH, FE)
 # ============================================================================
 
-fn compute_cholesky_factor(
+def compute_cholesky_factor(
     C_ptr: UnsafePointer[Float32, MutAnyOrigin],
     Theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -164,15 +164,18 @@ fn compute_cholesky_factor(
         Theta_ptr: L*(L-1)/2 angle parameters in [0, pi].
         L: Number of levels.
     """
-    # Zero out the matrix
-    for i in range(L * L):
+    # Zero out the matrix.
+    var i = 0
+    while i < L * L:
         C_ptr[i] = Float32(0.0)
+        i += 1
     
     # C[0,0] = 1 (using 0-indexed)
     C_ptr[0] = Float32(1.0)
     
-    # For each row k >= 1 (0-indexed)
-    for k in range(1, L):
+    # For each row k >= 1 (0-indexed).
+    var k = 1
+    while k < L:
         # Compute product of sines for columns up to k
         # sin_products[j] = prod_{m=0}^{j-1} sin(Theta[k,m])
         # We build this incrementally
@@ -185,18 +188,21 @@ fn compute_cholesky_factor(
         sin_prod = sin(theta_val)
         
         # Columns 1 to k-1: C[k,j] = cos(Theta[k,j]) * prod_{m=0}^{j-1} sin(Theta[k,m])
-        for j in range(1, k):
+        var j = 1
+        while j < k:
             theta_idx = _lower_tri_index(k, j)
             theta_val = Theta_ptr[theta_idx]
             C_ptr[k * L + j] = cos(theta_val) * sin_prod
             sin_prod *= sin(theta_val)
+            j += 1
         
         # Diagonal: C[k,k] = prod_{j=0}^{k-1} sin(Theta[k,j])
         C_ptr[k * L + k] = sin_prod
+        k += 1
 
 
 @always_inline
-fn _lower_tri_index(row: Int, col: Int) -> Int:
+def _lower_tri_index(row: Int, col: Int) -> Int:
     """Convert (row, col) with row > col to flat index in lower-triangular storage.
     
     Storage order: (1,0), (2,0), (2,1), (3,0), (3,1), (3,2), ...
@@ -209,7 +215,7 @@ fn _lower_tri_index(row: Int, col: Int) -> Int:
 # EHH (Exponential Homoscedastic Hypersphere) Kernel
 # ============================================================================
 
-fn compute_ehh_correlation(
+def compute_ehh_correlation(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -251,7 +257,7 @@ fn compute_ehh_correlation(
                 R_ptr[i * L + j] = math_exp(log_eps_half * (Float32(1.0) - dot))
 
 
-fn compute_ehh_gradient(
+def compute_ehh_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -299,7 +305,7 @@ fn compute_ehh_gradient(
                 dR_ptr[i * L + j] = -R_ptr[i * L + j] * log_eps_half * d_dot
 
 
-fn _compute_dC_dtheta(
+def _compute_dC_dtheta(
     dC_ptr: UnsafePointer[Float32, MutAnyOrigin],
     C_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -322,19 +328,25 @@ fn _compute_dC_dtheta(
                                         = C[r,j] * (cos/sin)(theta[r,c]) for j>c
     """
     # Zero out dC
-    for i in range(L * L):
-        dC_ptr[i] = Float32(0.0)
+    var zero_idx = 0
+    while zero_idx < L * L:
+        dC_ptr[zero_idx] = Float32(0.0)
+        zero_idx += 1
     
     # Find which (row, col) this param_index corresponds to
     var target_row = 0
     var target_col = 0
     var idx = 0
-    for r in range(1, L):
-        for c in range(r):
+    var r_scan = 1
+    while r_scan < L:
+        var c_scan = 0
+        while c_scan < r_scan:
             if idx == param_index:
-                target_row = r
-                target_col = c
+                target_row = r_scan
+                target_col = c_scan
             idx += 1
+            c_scan += 1
+        r_scan += 1
     
     var r = target_row
     var c_param = target_col
@@ -353,9 +365,11 @@ fn _compute_dC_dtheta(
     
     # Column c_param: dC[r, c_param] = -sin(theta[r,c_param]) * prod_{m<c_param} sin(theta[r,m])
     var sin_prod = Float32(1.0)
-    for m in range(c_param):
+    var m = 0
+    while m < c_param:
         var theta_rm = theta_ptr[_lower_tri_index(r, m)]
         sin_prod *= sin(theta_rm)
+        m += 1
     dC_ptr[r * L + c_param] = -sin_rc * sin_prod
     
     # For columns j > c_param: the factor cos(theta[r,c_param]) in the product
@@ -366,8 +380,10 @@ fn _compute_dC_dtheta(
     
     if sin_rc > eps or sin_rc < -eps:
         var ratio = cos_rc / sin_rc  # cot(theta[r,c_param])
-        for j in range(c_param + 1, r):
+        var j = c_param + 1
+        while j < r:
             dC_ptr[r * L + j] = C_ptr[r * L + j] * ratio
+            j += 1
         # Diagonal column r
         dC_ptr[r * L + r] = C_ptr[r * L + r] * ratio
     else:
@@ -377,29 +393,37 @@ fn _compute_dC_dtheta(
         # The product C[r,j] * cos/sin is finite
         # Recompute directly
         sin_prod = Float32(1.0)
-        for m in range(c_param):
+        m = 0
+        while m < c_param:
             var theta_rm = theta_ptr[_lower_tri_index(r, m)]
             sin_prod *= sin(theta_rm)
+            m += 1
         
         # For j > c_param, C[r,j] contains sin(theta[r,c_param]) as a factor
         # dC[r,j]/d(theta[r,c_param]) replaces sin with cos in that factor
         var cos_factor = cos_rc * sin_prod
         
-        for j in range(c_param + 1, r):
+        var j = c_param + 1
+        while j < r:
             # Rebuild C[r,j] but replace sin(theta[r,c_param]) with cos(theta[r,c_param])
             var val = cos_factor
-            for m in range(c_param + 1, j):
+            m = c_param + 1
+            while m < j:
                 var theta_rm = theta_ptr[_lower_tri_index(r, m)]
                 val *= sin(theta_rm)
+                m += 1
             var theta_rj = theta_ptr[_lower_tri_index(r, j)]
             val *= cos(theta_rj)
             dC_ptr[r * L + j] = val
+            j += 1
         
         # Diagonal: replace sin(theta[r,c_param]) with cos in the full product
         var diag_val = cos_factor
-        for m in range(c_param + 1, r):
+        m = c_param + 1
+        while m < r:
             var theta_rm = theta_ptr[_lower_tri_index(r, m)]
             diag_val *= sin(theta_rm)
+            m += 1
         dC_ptr[r * L + r] = diag_val
 
 
@@ -407,7 +431,7 @@ fn _compute_dC_dtheta(
 # HH (Homoscedastic Hypersphere) Kernel
 # ============================================================================
 
-fn compute_hh_correlation(
+def compute_hh_correlation(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -436,7 +460,7 @@ fn compute_hh_correlation(
             R_ptr[i * L + j] = dot
 
 
-fn compute_hh_gradient(
+def compute_hh_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -473,7 +497,7 @@ fn compute_hh_gradient(
 # FE (Fully Exponential) Kernel
 # ============================================================================
 
-fn compute_fe_correlation(
+def compute_fe_correlation(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -520,7 +544,7 @@ fn compute_fe_correlation(
                 R_ptr[i * L + j] = math_exp(-phi)
 
 
-fn compute_fe_gradient(
+def compute_fe_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -588,7 +612,8 @@ fn compute_fe_gradient(
 # Unified Interface
 # ============================================================================
 
-fn compute_correlation_matrix(
+@no_inline
+def compute_correlation_matrix(
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     L: Int,
@@ -616,7 +641,8 @@ fn compute_correlation_matrix(
         compute_fe_correlation(R_ptr, theta_ptr, L, work_ptr)
 
 
-fn compute_correlation_gradient(
+@no_inline
+def compute_correlation_gradient(
     dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
     theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
     R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -648,7 +674,7 @@ fn compute_correlation_gradient(
         compute_fe_gradient(dR_ptr, theta_ptr, R_ptr, L, param_index, work_ptr)
 
 
-fn num_params_for_variant(L: Int, cat_kernel_type: Int) -> Int:
+def num_params_for_variant(L: Int, cat_kernel_type: Int) -> Int:
     """Return the number of parameters for a given variant and level count.
     
     Args:
@@ -677,7 +703,7 @@ fn num_params_for_variant(L: Int, cat_kernel_type: Int) -> Int:
 # ============================================================================
 
 @always_inline
-fn categorical_kernel_value(
+def categorical_kernel_value(
     c_i_ptr: UnsafePointer[Int32, MutAnyOrigin],
     c_j_ptr: UnsafePointer[Int32, MutAnyOrigin],
     num_cat_vars: Int,

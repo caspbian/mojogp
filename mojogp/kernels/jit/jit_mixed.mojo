@@ -1,4 +1,4 @@
-"""Mixed (continuous x categorical) GP training and prediction.
+"""Mixed (continuous x categorical) GP training.
 
 JIT path implementation following the JIT Path Isolation Policy:
 - New code only; no modifications to AOT traits or functions.
@@ -16,21 +16,17 @@ Cat gradient formula (NLL):
     dNLL/dtheta_k = -0.5 * alpha^T dK_k alpha + (0.5/S) sum_s (K^-1 Z_s)^T dK_k Z_s
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt, ceildiv
-from time import perf_counter_ns
-from python import PythonObject
-from gpu import block_dim, block_idx, thread_idx
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt, ceildiv
+from std.time import perf_counter_ns
+from std.python import PythonObject
+from std.gpu import block_dim, block_idx, thread_idx
 
-from kernels.gradient_provider import GradientProvider, ForwardProvider
-from kernels.combined_inv_quad_logdet import (
-    bbmm_with_precond,
-    batched_cg_unified,
-    CGBufferPool,
-)
+from kernels.bbmm_types import UnifiedBBMMResult
+from kernels.combined_inv_quad_logdet import CGBufferPool, bbmm_with_precond
 from kernels.pivoted_cholesky import build_pivoted_cholesky_precond_unified
-from kernels.training_types import TrainingResultGeneric, AdamStateGeneric
+from kernels.training_types import AdamStateGeneric
 from kernels.training_utils import (
     adam_update_state_inplace,
     adam_update_state_inplace_custom,
@@ -38,38 +34,25 @@ from kernels.training_utils import (
     compute_cosine_lr,
     clip_gradient,
     pow_float32,
-    softplus_derivative,
 )
 from kernels.utils import softplus, inv_softplus
-from kernels.cg_solver import kernel_subtract_scalar, kernel_sum_reduce
+from kernels.cg_solver import kernel_sum_reduce
 from kernels.constants import float_dtype
 from kernels.categorical_state import CategoricalCorrelationState
 from kernels.jit.jit_training import JITGradientProvider
-from kernels.jit.erased_provider import ErasedJITProvider
 from kernels.jit.jit_categorical_params import (
     cat_chain_derivative_for_param,
     write_constrained_cat_params,
 )
-from kernels.jit.jit_prediction import (
-    PredictionResultJIT,
-    choose_exact_prediction_block_cols,
-    compute_lanczos_inv_root_jit,
-    kernel_compute_mean_from_cross,
-    kernel_love_variance,
-    kernel_exact_variance,
-    solve_single_rhs_deterministic_host_jit,
-    PREDICT_MEAN_ONLY,
-    PREDICT_LOVE,
-    PREDICT_EXACT,
-)
 from kernels.jit.jit_progress import emit_progress_event, progress_interval_should_emit
+from kernels.jit.jit_mixed_training_provider import MixedTrainingProvider
 
 
 # =============================================================================
 # GPU helper: subtract scalar (private to this module)
 # =============================================================================
 
-fn _mixed_sub_scalar[BLOCK: Int](
+def _mixed_sub_scalar[BLOCK: Int](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     in_ptr: UnsafePointer[Float32, MutAnyOrigin],
     scalar: Float32,
@@ -79,116 +62,6 @@ fn _mixed_sub_scalar[BLOCK: Int](
     if i >= n:
         return
     out_ptr[i] = in_ptr[i] - scalar
-
-
-fn _mixed_fill_scalar[BLOCK: Int](
-    out_ptr: UnsafePointer[Float32, MutAnyOrigin],
-    val: Float32,
-    n: Int,
-) -> None:
-    """Fill out_ptr[0:n] with val. Used for constant test kernel diagonal."""
-    var i = Int(block_idx.x) * BLOCK + Int(thread_idx.x)
-    if i >= n:
-        return
-    out_ptr[i] = val
-
-
-fn _copy_cat_test_block_variable_major[BLOCK: Int](
-    out_ptr: UnsafePointer[Int32, MutAnyOrigin],
-    in_ptr: UnsafePointer[Int32, MutAnyOrigin],
-    num_cat_vars: Int,
-    full_n_test: Int,
-    block_start: Int,
-    block_cols: Int,
-) -> None:
-    var idx = Int(block_idx.x) * BLOCK + Int(thread_idx.x)
-    var total = num_cat_vars * block_cols
-    if idx >= total:
-        return
-    var var_idx = idx // block_cols
-    var local_col = idx - var_idx * block_cols
-    out_ptr[idx] = in_ptr[var_idx * full_n_test + block_start + local_col]
-
-
-fn build_mixed_cross_covariance_host_jit(
-    provider: ErasedJITProvider,
-    cat_state: CategoricalCorrelationState,
-    ctx: DeviceContext,
-    x_test_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
-    cat_test_device_ptr: UnsafePointer[Int32, MutAnyOrigin],
-    n_train: Int,
-    n_test: Int,
-) raises -> HostBuffer[float_dtype]:
-    """Build `K(X_train, X_test)` on host without allocating an `n_train x n_train` identity.
-
-    The mixed prediction fallback still uses deterministic host CG for exact
-    variances, so the cross-covariance only needs to be retained on host. Build
-    it from chunked canonical basis blocks to keep the extra workspace
-    `O(n_train * chunk_cols + n_test * chunk_cols)` instead of `O(n_train^2)`.
-    """
-    var max_basis_cols = 16
-    var basis_host = ctx.enqueue_create_host_buffer[float_dtype](
-        max(n_train * max_basis_cols, 1)
-    )
-    var basis_device = ctx.enqueue_create_buffer[float_dtype](
-        max(n_train * max_basis_cols, 1)
-    )
-    var cross_chunk_device = ctx.enqueue_create_buffer[float_dtype](
-        max(n_test * max_basis_cols, 1)
-    )
-    var cross_chunk_host = ctx.enqueue_create_host_buffer[float_dtype](
-        max(n_test * max_basis_cols, 1)
-    )
-    var K_cross_host = ctx.enqueue_create_host_buffer[float_dtype](
-        max(n_train * n_test, 1)
-    )
-
-    var train_start = 0
-    while train_start < n_train:
-        var remaining = n_train - train_start
-        var chunk_cols = 1
-        if remaining >= 16:
-            chunk_cols = 16
-        elif remaining >= 11:
-            chunk_cols = 11
-        elif remaining >= 6:
-            chunk_cols = 6
-
-        var used = n_train * chunk_cols
-        for i in range(used):
-            basis_host.unsafe_ptr()[i] = Float32(0.0)
-        for local_col in range(chunk_cols):
-            basis_host.unsafe_ptr()[local_col * n_train + train_start + local_col] = Float32(1.0)
-
-        ctx.enqueue_copy(dst_buf=basis_device, src_buf=basis_host)
-        provider.mixed_cross_matvec(
-            cross_chunk_device.unsafe_ptr(),
-            x_test_device_ptr,
-            basis_device.unsafe_ptr(),
-            cat_test_device_ptr,
-            cat_state.get_c_device_ptr(),
-            cat_state.get_corr_flat_device_ptr(),
-            cat_state.get_offsets_device_ptr(),
-            cat_state.get_levels_device_ptr(),
-            cat_state.num_cat_vars,
-            n_test,
-            chunk_cols,
-        )
-        ctx.enqueue_copy(dst_buf=cross_chunk_host, src_buf=cross_chunk_device)
-        ctx.synchronize()
-
-        for local_col in range(chunk_cols):
-            var train_idx = train_start + local_col
-            for test_idx in range(n_test):
-                K_cross_host.unsafe_ptr()[test_idx * n_train + train_idx] = cross_chunk_host.unsafe_ptr()[local_col * n_test + test_idx]
-
-        train_start += chunk_cols
-
-    _ = basis_host
-    _ = basis_device
-    _ = cross_chunk_device
-    _ = cross_chunk_host
-    return K_cross_host^
 
 
 # =============================================================================
@@ -211,7 +84,7 @@ struct MixedTrainingResult(Movable):
     var nll_history: List[Float32]  # NLL value at each iteration
     var cg_iterations_history: List[Int]  # Realized CG iterations per optimizer step
 
-    fn __init__(
+    def __init__(
         out self,
         var final_params: List[Float32],
         noise: Float32,
@@ -239,19 +112,19 @@ struct MixedTrainingResult(Movable):
         self.nll_history = nll_history^
         self.cg_iterations_history = cg_iterations_history^
 
-    fn __moveinit__(out self, owned other: Self):
-        self.final_params = other.final_params^
-        self.noise = other.noise
-        self.mean = other.mean
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.num_cont_params = other.num_cont_params
-        self.cat_params = other.cat_params^
-        self.total_cat_params = other.total_cat_params
-        self.iter_times_ns = other.iter_times_ns^
-        self.nll_history = other.nll_history^
-        self.cg_iterations_history = other.cg_iterations_history^
+    def __init__(out self, *, deinit move: Self):
+        self.final_params = move.final_params^
+        self.noise = move.noise
+        self.mean = move.mean
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.num_cont_params = move.num_cont_params
+        self.cat_params = move.cat_params^
+        self.total_cat_params = move.total_cat_params
+        self.iter_times_ns = move.iter_times_ns^
+        self.nll_history = move.nll_history^
+        self.cg_iterations_history = move.cg_iterations_history^
 
 
 # =============================================================================
@@ -261,8 +134,8 @@ struct MixedTrainingResult(Movable):
 struct MixedJITGradientAdapter(JITGradientProvider, Movable):
     """JITGradientProvider for mixed continuous x categorical kernels.
 
-    Owns ErasedJITProvider (continuous fn ptrs) + CategoricalCorrelationState
-    (cat indices + correlation matrices on GPU).
+    Owns MixedTrainingProvider (continuous fn ptrs) and stores raw categorical
+    GPU buffer pointers owned by the training loop's CategoricalCorrelationState.
 
     num_gradient_params() returns num_cont_params only. Categorical params are
     updated separately outside BBMM via inline cat gradient computation in
@@ -274,28 +147,40 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
                         for stationary kernels since R_cv(c_i, c_i) = 1)
     """
 
-    var provider: ErasedJITProvider
-    var cat_state: CategoricalCorrelationState
+    var provider: MixedTrainingProvider
+    var cat_indices_ptr: UnsafePointer[Int32, MutAnyOrigin]
+    var corr_flat_ptr: UnsafePointer[Float32, MutAnyOrigin]
+    var offsets_ptr: UnsafePointer[Int32, MutAnyOrigin]
+    var levels_ptr: UnsafePointer[Int32, MutAnyOrigin]
+    var num_cat_vars: Int
     var num_cont_params: Int
 
-    fn __init__(
+    def __init__(
         out self,
-        owned provider: ErasedJITProvider,
-        owned cat_state: CategoricalCorrelationState,
+        var provider: MixedTrainingProvider,
+        cat_state: CategoricalCorrelationState,
         num_cont_params: Int,
     ):
         self.provider = provider^
-        self.cat_state = cat_state^
+        self.cat_indices_ptr = cat_state.get_c_device_ptr()
+        self.corr_flat_ptr = cat_state.get_corr_flat_device_ptr()
+        self.offsets_ptr = cat_state.get_offsets_device_ptr()
+        self.levels_ptr = cat_state.get_levels_device_ptr()
+        self.num_cat_vars = cat_state.num_cat_vars
         self.num_cont_params = num_cont_params
 
-    fn __moveinit__(out self, owned other: Self):
-        self.provider = other.provider^
-        self.cat_state = other.cat_state^
-        self.num_cont_params = other.num_cont_params
+    def __init__(out self, *, deinit move: Self):
+        self.provider = move.provider^
+        self.cat_indices_ptr = move.cat_indices_ptr
+        self.corr_flat_ptr = move.corr_flat_ptr
+        self.offsets_ptr = move.offsets_ptr
+        self.levels_ptr = move.levels_ptr
+        self.num_cat_vars = move.num_cat_vars
+        self.num_cont_params = move.num_cont_params
 
     # --- ForwardProvider ---
 
-    fn forward_matvec(
+    def forward_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -303,28 +188,28 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
     ) raises:
         self.provider.mixed_forward_matvec(
             out_ptr, v_ptr,
-            self.cat_state.get_c_device_ptr(),
-            self.cat_state.get_corr_flat_device_ptr(),
-            self.cat_state.get_offsets_device_ptr(),
-            self.cat_state.get_levels_device_ptr(),
-            self.cat_state.num_cat_vars,
+            self.cat_indices_ptr,
+            self.corr_flat_ptr,
+            self.offsets_ptr,
+            self.levels_ptr,
+            self.num_cat_vars,
             num_cols,
             self.provider.get_noise(),
         )
 
-    fn get_n(self) -> Int:
+    def get_n(self) -> Int:
         return self.provider.get_n()
 
-    fn get_ctx(self) -> DeviceContext:
+    def get_ctx(self) -> DeviceContext:
         return self.provider.get_ctx()
 
-    fn get_noise(self) -> Float32:
+    def get_noise(self) -> Float32:
         return self.provider.get_noise()
 
-    fn get_diagonal_value(self) -> Float32:
+    def get_diagonal_value(self) -> Float32:
         return self.provider.get_diagonal_value()
 
-    fn extract_diagonal(
+    def extract_diagonal(
         self,
         diag_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -332,12 +217,12 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
         # K_mixed(x_i, x_i) = K_cont(x_i, x_i). Delegate to cont provider.
         self.provider.extract_diagonal(diag_ptr)
 
-    fn get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_x_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_x_ptr()
 
     # --- GradientProvider ---
 
-    fn gradient_matvec(
+    def gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -347,13 +232,13 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
     ) raises:
         pass  # Not used: supports_fused_gradient() = True
 
-    fn num_gradient_params(self) -> Int:
+    def num_gradient_params(self) -> Int:
         return self.num_cont_params
 
-    fn supports_fused_gradient(self) -> Bool:
+    def supports_fused_gradient(self) -> Bool:
         return True
 
-    fn fused_gradient_matvec(
+    def fused_gradient_matvec(
         self,
         out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -361,21 +246,21 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
     ) raises:
         self.provider.mixed_fused_gradient_matvec(
             out_ptr, v_ptr,
-            self.cat_state.get_c_device_ptr(),
-            self.cat_state.get_corr_flat_device_ptr(),
-            self.cat_state.get_offsets_device_ptr(),
-            self.cat_state.get_levels_device_ptr(),
-            self.cat_state.num_cat_vars,
+            self.cat_indices_ptr,
+            self.corr_flat_ptr,
+            self.offsets_ptr,
+            self.levels_ptr,
+            self.num_cat_vars,
             num_cols,
         )
 
-    fn supports_fused_ls_os(self) -> Bool:
+    def supports_fused_ls_os(self) -> Bool:
         return False
 
-    fn supports_fused_3param(self) -> Bool:
+    def supports_fused_3param(self) -> Bool:
         return False
 
-    fn fused_ls_os_gradient_matvec(
+    def fused_ls_os_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         os_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -384,7 +269,7 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
     ) raises:
         pass
 
-    fn fused_3param_gradient_matvec(
+    def fused_3param_gradient_matvec(
         self,
         ls_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
         p1_out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -396,28 +281,28 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
 
     # --- JITGradientProvider ---
 
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
         self.provider.update_params(params_host_ptr)
 
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         self.provider.update_noise(noise)
 
-    fn get_noise_mode(self) -> Int:
+    def get_noise_mode(self) -> Int:
         return self.provider.get_noise_mode()
 
-    fn get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         return self.provider.get_noise_vector_ptr()
 
-    fn refresh_materialization(mut self) raises:
+    def refresh_materialization(mut self) raises:
         self.provider.mixed_materialize(
-            self.cat_state.get_c_device_ptr(),
-            self.cat_state.get_corr_flat_device_ptr(),
-            self.cat_state.get_offsets_device_ptr(),
-            self.cat_state.get_levels_device_ptr(),
-            self.cat_state.num_cat_vars,
+            self.cat_indices_ptr,
+            self.corr_flat_ptr,
+            self.offsets_ptr,
+            self.levels_ptr,
+            self.num_cat_vars,
         )
 
 
@@ -425,9 +310,109 @@ struct MixedJITGradientAdapter(JITGradientProvider, Movable):
 # train_mixed_jit
 # =============================================================================
 
-fn train_mixed_jit(
-    owned provider: ErasedJITProvider,
-    owned cat_state: CategoricalCorrelationState,
+
+@no_inline
+def _update_mixed_categorical_params(
+    adapter: MixedJITGradientAdapter,
+    mut cat_state: CategoricalCorrelationState,
+    mut adam_cat: AdamStateGeneric,
+    mut raw_cat: List[Float32],
+    cat_params_host: HostBuffer[float_dtype],
+    all_grad_corr_host: HostBuffer[float_dtype],
+    all_grad_corr_device: DeviceBuffer[float_dtype],
+    out_alpha_device: DeviceBuffer[float_dtype],
+    out_probes_device: DeviceBuffer[float_dtype],
+    out_alpha_host: HostBuffer[float_dtype],
+    out_probes_host: HostBuffer[float_dtype],
+    alpha_host_buf: HostBuffer[float_dtype],
+    probe_sol_host_buf: HostBuffer[float_dtype],
+    probes_host_buf: HostBuffer[float_dtype],
+    result: UnifiedBBMMResult,
+    probes_device: DeviceBuffer[float_dtype],
+    total_cat_params: Int,
+    corr_stride: Int,
+    n: Int,
+    num_probes: Int,
+    effective_lr: Float32,
+) raises:
+    var ctx = adapter.get_ctx()
+
+    cat_state.compute_all_gradient_correlations(
+        all_grad_corr_host, cat_params_host.unsafe_ptr()
+    )
+    ctx.enqueue_copy(dst_buf=all_grad_corr_device, src_buf=all_grad_corr_host)
+    ctx.synchronize()
+
+    # Copy alpha and probes to host once per iteration for categorical dots.
+    ctx.enqueue_copy(dst_buf=alpha_host_buf, src_buf=result.solution)
+    ctx.enqueue_copy(dst_buf=probe_sol_host_buf, src_buf=result.probe_solutions)
+    ctx.enqueue_copy(dst_buf=probes_host_buf, src_buf=probes_device)
+    ctx.synchronize()
+
+    var inv_S = Float32(1.0) / Float32(num_probes)
+    var cat_grads = List[Float32]()
+
+    for k in range(total_cat_params):
+        var dR_k = all_grad_corr_device.unsafe_ptr() + k * corr_stride
+
+        adapter.provider.mixed_forward_matvec(
+            out_alpha_device.unsafe_ptr(),
+            result.solution.unsafe_ptr(),
+            cat_state.get_c_device_ptr(),
+            dR_k,
+            cat_state.get_offsets_device_ptr(),
+            cat_state.get_levels_device_ptr(),
+            cat_state.num_cat_vars,
+            1,
+            Float32(0.0),
+        )
+        ctx.enqueue_copy(dst_buf=out_alpha_host, src_buf=out_alpha_device)
+        ctx.synchronize()
+
+        var dot_alpha = Float32(0.0)
+        for i in range(n):
+            dot_alpha += alpha_host_buf[i] * out_alpha_host[i]
+
+        adapter.provider.mixed_forward_matvec(
+            out_probes_device.unsafe_ptr(),
+            probes_device.unsafe_ptr(),
+            cat_state.get_c_device_ptr(),
+            dR_k,
+            cat_state.get_offsets_device_ptr(),
+            cat_state.get_levels_device_ptr(),
+            cat_state.num_cat_vars,
+            num_probes,
+            Float32(0.0),
+        )
+        ctx.enqueue_copy(dst_buf=out_probes_host, src_buf=out_probes_device)
+        ctx.synchronize()
+
+        var trace_term = Float32(0.0)
+        for s in range(num_probes):
+            var ds = Float32(0.0)
+            for i in range(n):
+                ds += probe_sol_host_buf[s * n + i] * out_probes_host[s * n + i]
+            trace_term += ds
+
+        cat_grads.append(clip_gradient(
+            Float32(-0.5) * dot_alpha + Float32(0.5) * inv_S * trace_term
+        ))
+
+    var chain_derivs = List[Float32]()
+    for k in range(total_cat_params):
+        chain_derivs.append(cat_chain_derivative_for_param(cat_state, raw_cat, k))
+    adam_cat = adam_update_state_inplace_custom(
+        adam_cat^, cat_grads, raw_cat, chain_derivs, effective_lr
+    )
+    raw_cat = adam_update_params(adam_cat, cat_grads, raw_cat, effective_lr)
+
+    _ = probes_host_buf
+
+
+@no_inline
+def train_mixed_jit(
+    var provider: MixedTrainingProvider,
+    mut cat_state: CategoricalCorrelationState,
     ctx: DeviceContext,
     y_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -470,7 +455,7 @@ fn train_mixed_jit(
     where dK_k uses gradient correlation matrices from
     CategoricalCorrelationState.compute_all_gradient_correlations().
     """
-    var adapter = MixedJITGradientAdapter(provider^, cat_state^, num_cont_params)
+    var adapter = MixedJITGradientAdapter(provider^, cat_state, num_cont_params)
 
     # Copy y to device
     var y_host = ctx.enqueue_create_host_buffer[float_dtype](n)
@@ -497,6 +482,7 @@ fn train_mixed_jit(
     # Adam states
     var adam_cont = AdamStateGeneric(num_cont_params)
     var adam_cat = AdamStateGeneric(total_cat_params)
+    adam_cat.num_params = total_cat_params
 
     # Buffer pool and params host buffers
     var pool = CGBufferPool(ctx, n, 1 + num_probes, num_probes, max_tridiag_iter)
@@ -506,8 +492,8 @@ fn train_mixed_jit(
 
     var cat_params_host = ctx.enqueue_create_host_buffer[float_dtype](max(total_cat_params, 1))
     if total_cat_params > 0:
-        write_constrained_cat_params(adapter.cat_state, raw_cat, cat_params_host.unsafe_ptr())
-        adapter.cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
+        write_constrained_cat_params(cat_state, raw_cat, cat_params_host.unsafe_ptr())
+        cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
     if use_materialized:
         adapter.refresh_materialization()
 
@@ -550,7 +536,7 @@ fn train_mixed_jit(
     )
 
     # Cat gradient buffers (allocated once, reused every iteration)
-    var corr_stride = adapter.cat_state.total_corr_size
+    var corr_stride = cat_state.total_corr_size
     var grad_buf_size = max(total_cat_params * corr_stride, 1)
     var all_grad_corr_host = HostBuffer[float_dtype](ctx, grad_buf_size)
     var all_grad_corr_device = ctx.enqueue_create_buffer[float_dtype](grad_buf_size)
@@ -599,8 +585,8 @@ fn train_mixed_jit(
 
         # Update correlation matrices from current cat params
         if total_cat_params > 0:
-            write_constrained_cat_params(adapter.cat_state, raw_cat, cat_params_host.unsafe_ptr())
-            adapter.cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
+            write_constrained_cat_params(cat_state, raw_cat, cat_params_host.unsafe_ptr())
+            cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
         if use_materialized:
             adapter.refresh_materialization()
 
@@ -721,80 +707,29 @@ fn train_mixed_jit(
         # Categorical Adam update (post-BBMM using probe vectors)
         # ------------------------------------------------------------------
         if total_cat_params > 0:
-            # Compute dR_k for all cat params at once (CPU, then upload)
-            adapter.cat_state.compute_all_gradient_correlations(
-                all_grad_corr_host, cat_params_host.unsafe_ptr()
+            _update_mixed_categorical_params(
+                adapter,
+                cat_state,
+                adam_cat,
+                raw_cat,
+                cat_params_host,
+                all_grad_corr_host,
+                all_grad_corr_device,
+                out_alpha_device,
+                out_probes_device,
+                out_alpha_host,
+                out_probes_host,
+                alpha_host_buf,
+                probe_sol_host_buf,
+                probes_host_buf,
+                result,
+                pool.probes_device,
+                total_cat_params,
+                corr_stride,
+                n,
+                num_probes,
+                effective_lr,
             )
-            ctx.enqueue_copy(dst_buf=all_grad_corr_device, src_buf=all_grad_corr_host)
-            ctx.synchronize()
-
-            # Copy alpha and probes to host (once per iteration)
-            ctx.enqueue_copy(dst_buf=alpha_host_buf, src_buf=result.solution)
-            ctx.enqueue_copy(dst_buf=probe_sol_host_buf, src_buf=result.probe_solutions)
-            ctx.enqueue_copy(dst_buf=probes_host_buf, src_buf=pool.probes_device)
-            ctx.synchronize()
-
-            var inv_S = Float32(1.0) / Float32(num_probes)
-            var cat_grads = List[Float32]()
-
-            for k in range(total_cat_params):
-                var dR_k = all_grad_corr_device.unsafe_ptr() + k * corr_stride
-
-                # dK_k @ alpha  (ncols=1, noise=0 for gradient)
-                adapter.provider.mixed_forward_matvec(
-                    out_alpha_device.unsafe_ptr(),
-                    result.solution.unsafe_ptr(),
-                    adapter.cat_state.get_c_device_ptr(),
-                    dR_k,
-                    adapter.cat_state.get_offsets_device_ptr(),
-                    adapter.cat_state.get_levels_device_ptr(),
-                    adapter.cat_state.num_cat_vars,
-                    1,
-                    Float32(0.0),
-                )
-                ctx.enqueue_copy(dst_buf=out_alpha_host, src_buf=out_alpha_device)
-                ctx.synchronize()
-
-                var dot_alpha = Float32(0.0)
-                for i in range(n):
-                    dot_alpha += alpha_host_buf[i] * out_alpha_host[i]
-
-                # dK_k @ Z  (ncols=num_probes, noise=0)
-                adapter.provider.mixed_forward_matvec(
-                    out_probes_device.unsafe_ptr(),
-                    pool.probes_device.unsafe_ptr(),
-                    adapter.cat_state.get_c_device_ptr(),
-                    dR_k,
-                    adapter.cat_state.get_offsets_device_ptr(),
-                    adapter.cat_state.get_levels_device_ptr(),
-                    adapter.cat_state.num_cat_vars,
-                    num_probes,
-                    Float32(0.0),
-                )
-                ctx.enqueue_copy(dst_buf=out_probes_host, src_buf=out_probes_device)
-                ctx.synchronize()
-
-                # sum_s dot(K^{-1}Z_s, dK_k @ Z_s)
-                var trace_term = Float32(0.0)
-                for s in range(num_probes):
-                    var ds = Float32(0.0)
-                    for i in range(n):
-                        ds += probe_sol_host_buf[s * n + i] * out_probes_host[s * n + i]
-                    trace_term += ds
-
-                # dNLL/dtheta_k = -0.5*dot_alpha + (0.5/S)*trace_term
-                cat_grads.append(clip_gradient(
-                    Float32(-0.5) * dot_alpha + Float32(0.5) * inv_S * trace_term
-                ))
-
-            # Cat Adam updates raw params using the categorical transform chain rule.
-            var chain_derivs = List[Float32]()
-            for k in range(total_cat_params):
-                chain_derivs.append(cat_chain_derivative_for_param(adapter.cat_state, raw_cat, k))
-            adam_cat = adam_update_state_inplace_custom(
-                adam_cat^, cat_grads, raw_cat, chain_derivs, effective_lr
-            )
-            raw_cat = adam_update_params(adam_cat, cat_grads, raw_cat, effective_lr)
 
         if verbose and (iteration % 10 == 0 or iteration == max_iterations - 1):
             print("Iter", iteration, ": NLL =", last_nll, ", noise =", noise)
@@ -895,238 +830,11 @@ fn train_mixed_jit(
     _ = out_probes_device
     _ = cont_params_host
     _ = cat_params_host
+    _ = cat_state
 
     return MixedTrainingResult(
         final_cont^, final_noise, raw_mean, best_nll_seen,
         actual_iterations, converged, num_cont_params,
         final_cat^, total_cat_params, iter_times_ns^, nll_history^,
         cg_iterations_history^,
-    )
-
-
-# =============================================================================
-# predict_mixed_jit
-# =============================================================================
-
-fn predict_mixed_jit(
-    owned provider: ErasedJITProvider,
-    owned cat_state: CategoricalCorrelationState,
-    ctx: DeviceContext,
-    y_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
-    x_test_device_ptr: UnsafePointer[Float32, MutAnyOrigin],
-    cat_test_device_ptr: UnsafePointer[Int32, MutAnyOrigin],
-    n_train: Int,
-    n_test: Int,
-    x_test_dim: Int,
-    noise: Float32,
-    mean: Float32,
-    variance_method: Int,
-    max_cg_iter: Int = 100,
-    cg_tol: Float32 = 1e-2,
-    precond_rank: Int = 10,
-    lanczos_rank: Int = 20,
-    use_preconditioner: Bool = True,
-    use_materialized: Bool = False,
-) raises -> PredictionResultJIT:
-    """Predict with a trained mixed GP.
-
-    Args:
-        provider: ErasedJITProvider with final trained cont params set.
-        cat_state: CategoricalCorrelationState with correlation matrices
-                   already updated from trained cat params.
-        y_device_ptr: Training targets [n_train] on GPU.
-        x_test_device_ptr: Test continuous inputs [n_test x dim] on GPU.
-        cat_test_device_ptr: Test cat indices [num_cat_vars x n_test] on GPU
-                             (variable-major: layout [cv * n_test + i]).
-        variance_method: PREDICT_MEAN_ONLY=0, PREDICT_LOVE=1, PREDICT_EXACT=2.
-    """
-    # adapter with num_cont_params=0: only need forward matvec + extract_diagonal
-    var adapter = MixedJITGradientAdapter(provider^, cat_state^, 0)
-    if use_materialized:
-        adapter.refresh_materialization()
-
-    alias BLK = 256
-
-    # Center y
-    var y_centered = ctx.enqueue_create_buffer[float_dtype](n_train)
-    ctx.enqueue_function[_mixed_sub_scalar[BLK]](
-        y_centered.unsafe_ptr(), y_device_ptr, mean, n_train,
-        grid_dim=ceildiv(n_train, BLK), block_dim=BLK,
-    )
-    ctx.synchronize()
-
-    # Build alpha = (K_mixed + sigma*I)^{-1} @ (y - mean)
-    # Mixed prediction must be deterministic across repeated calls and save/load.
-    var y_centered_host = ctx.enqueue_create_host_buffer[float_dtype](n_train)
-    ctx.enqueue_copy(dst_buf=y_centered_host, src_buf=y_centered)
-    ctx.synchronize()
-    var alpha_h = solve_single_rhs_deterministic_host_jit(
-        adapter,
-        ctx,
-        y_centered_host.unsafe_ptr(),
-        n_train,
-        max_cg_iter,
-        cg_tol,
-    )
-    var alpha_device = ctx.enqueue_create_buffer[float_dtype](n_train)
-    ctx.enqueue_copy(dst_buf=alpha_device, src_buf=alpha_h)
-    ctx.synchronize()
-    _ = y_centered_host
-
-    # Mean: K_mixed(X_test, X_train) @ alpha + mean
-    var cross_alpha = ctx.enqueue_create_buffer[float_dtype](n_test)
-    ctx.synchronize()
-    adapter.provider.mixed_cross_matvec(
-        cross_alpha.unsafe_ptr(),
-        x_test_device_ptr,
-        alpha_device.unsafe_ptr(),
-        cat_test_device_ptr,
-        adapter.cat_state.get_c_device_ptr(),
-        adapter.cat_state.get_corr_flat_device_ptr(),
-        adapter.cat_state.get_offsets_device_ptr(),
-        adapter.cat_state.get_levels_device_ptr(),
-        adapter.cat_state.num_cat_vars,
-        n_test,
-        1,
-    )
-    var mean_device = ctx.enqueue_create_buffer[float_dtype](n_test)
-    ctx.enqueue_function[kernel_compute_mean_from_cross[BLK]](
-        mean_device.unsafe_ptr(), cross_alpha.unsafe_ptr(), mean, n_test,
-        grid_dim=ceildiv(n_test, BLK), block_dim=BLK,
-    )
-    ctx.synchronize()
-    _ = cross_alpha
-
-    # Variance
-    var has_variance = variance_method != PREDICT_MEAN_ONLY
-    var var_device = ctx.enqueue_create_buffer[float_dtype](n_test)
-
-    if variance_method == PREDICT_LOVE:
-        var rank = lanczos_rank
-        var inv_root_host = compute_lanczos_inv_root_jit(adapter, rank)
-        var inv_root_device = ctx.enqueue_create_buffer[float_dtype](n_train * rank)
-        ctx.enqueue_copy(dst_buf=inv_root_device, src_buf=inv_root_host)
-        ctx.synchronize()
-
-        var V = ctx.enqueue_create_buffer[float_dtype](rank * n_test)
-        ctx.synchronize()
-        adapter.provider.mixed_cross_matvec(
-            V.unsafe_ptr(),
-            x_test_device_ptr,
-            inv_root_device.unsafe_ptr(),
-            cat_test_device_ptr,
-            adapter.cat_state.get_c_device_ptr(),
-            adapter.cat_state.get_corr_flat_device_ptr(),
-            adapter.cat_state.get_offsets_device_ptr(),
-            adapter.cat_state.get_levels_device_ptr(),
-            adapter.cat_state.num_cat_vars,
-            n_test,
-            rank,
-        )
-
-        # Diagonal of test kernel: K_cont(x*,x*) * prod R_cv(c*,c*) = K_cont(x*,x*)*1
-        # For stationary kernels K_cont(x*,x*) is constant = get_diagonal_value().
-        var diag_test = ctx.enqueue_create_buffer[float_dtype](n_test)
-        ctx.synchronize()
-        ctx.enqueue_function[_mixed_fill_scalar[BLK]](
-            diag_test.unsafe_ptr(), adapter.provider.get_diagonal_value(), n_test,
-            grid_dim=ceildiv(n_test, BLK), block_dim=BLK,
-        )
-
-        ctx.enqueue_function[kernel_love_variance[BLK]](
-            var_device.unsafe_ptr(), V.unsafe_ptr(), diag_test.unsafe_ptr(),
-            n_test, rank,
-            grid_dim=ceildiv(n_test, BLK), block_dim=BLK,
-        )
-        ctx.synchronize()
-        _ = inv_root_host
-        _ = inv_root_device
-        _ = V
-        _ = diag_test
-
-    elif variance_method == PREDICT_EXACT:
-        var var_exact_host = ctx.enqueue_create_host_buffer[float_dtype](n_test)
-        var diag_value = adapter.provider.get_diagonal_value()
-        var block_cols = choose_exact_prediction_block_cols(n_test)
-        var cat_block_device = ctx.enqueue_create_buffer[DType.int32](
-            max(adapter.cat_state.num_cat_vars * block_cols, 1)
-        )
-        var test_start = 0
-        while test_start < n_test:
-            var active_cols = block_cols
-            if n_test - test_start < active_cols:
-                active_cols = n_test - test_start
-
-            ctx.enqueue_function[_copy_cat_test_block_variable_major[BLK]](
-                cat_block_device.unsafe_ptr(),
-                cat_test_device_ptr,
-                adapter.cat_state.num_cat_vars,
-                n_test,
-                test_start,
-                active_cols,
-                grid_dim=ceildiv(adapter.cat_state.num_cat_vars * active_cols, BLK),
-                block_dim=BLK,
-            )
-            ctx.synchronize()
-
-            var Kch = build_mixed_cross_covariance_host_jit(
-                adapter.provider,
-                adapter.cat_state,
-                ctx,
-                x_test_device_ptr.offset(test_start * x_test_dim),
-                cat_block_device.unsafe_ptr(),
-                n_train,
-                active_cols,
-            )
-            for j in range(active_cols):
-                var solve_host = solve_single_rhs_deterministic_host_jit(
-                    adapter,
-                    ctx,
-                    Kch.unsafe_ptr().offset(j * n_train),
-                    n_train,
-                    max_cg_iter,
-                    cg_tol,
-                )
-                var dot = Float32(0.0)
-                for i in range(n_train):
-                    dot += Kch.unsafe_ptr()[j * n_train + i] * solve_host.unsafe_ptr()[i]
-                var variance = diag_value - dot
-                if variance < Float32(1e-10):
-                    variance = Float32(1e-10)
-                var_exact_host.unsafe_ptr()[test_start + j] = variance
-                _ = solve_host
-            _ = Kch
-            test_start += active_cols
-
-        ctx.enqueue_copy(dst_buf=var_device, src_buf=var_exact_host)
-        ctx.synchronize()
-        _ = cat_block_device
-        _ = var_exact_host
-
-    # Copy results to host
-    var mean_host = ctx.enqueue_create_host_buffer[float_dtype](n_test)
-    var var_host = ctx.enqueue_create_host_buffer[float_dtype](n_test)
-    ctx.enqueue_copy(dst_buf=mean_host, src_buf=mean_device)
-    if has_variance:
-        ctx.enqueue_copy(dst_buf=var_host, src_buf=var_device)
-    ctx.synchronize()
-
-    _ = y_centered
-    _ = alpha_device
-    _ = alpha_h
-    _ = mean_device
-    _ = var_device
-
-    return PredictionResultJIT(
-        mean_host^,
-        var_host^,
-        n_test,
-        has_variance,
-        choose_exact_prediction_block_cols(n_test) if variance_method == PREDICT_EXACT else 0,
-        2 if variance_method == PREDICT_EXACT else 0,
-        0,
-        False,
-        0,
-        0,
-        0,
     )

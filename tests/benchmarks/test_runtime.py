@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.benchmarks.preflight import ContainerMetadata, GitMetadata, ProfilingMetadata, utc_now_iso
+from tests.benchmarks.preflight import (
+    ContainerMetadata,
+    GitMetadata,
+    ProfilingMetadata,
+    ToolchainPackageMetadata,
+    utc_now_iso,
+)
 from tests.benchmarks.runtime import (
     BenchmarkRuntimeContext,
     current_default_context,
@@ -64,6 +70,14 @@ def test_finalize_default_context_exports_session_and_cleans_cache(benchmark_sto
             gpu_target="sm_89",
         ),
         profiling=profiling,
+        toolchain=ToolchainPackageMetadata(
+            mojogp_version="0.26.7.0",
+            mojo_package_version="1.0.0b2",
+            mojo_cli_version="mojo 1.0.0b2",
+            max_package_version="26.4.0",
+            accelerator_package_name="mojogp-cuda-sm89",
+            accelerator_package_version="0.26.7.0",
+        ),
         started_at=utc_now_iso(),
     )
 
@@ -75,9 +89,16 @@ def test_finalize_default_context_exports_session_and_cleans_cache(benchmark_sto
     assert export_path.exists()
     with benchmark_store._connect() as conn:
         row = conn.execute(
-            "SELECT finished_at, gpu_name, gpu_target FROM benchmark_sessions WHERE session_id='runtime-session'"
+            "SELECT finished_at, gpu_name, gpu_target, mojogp_version, mojo_package_version, "
+            "max_package_version, accelerator_package_name, accelerator_package_version "
+            "FROM benchmark_sessions WHERE session_id='runtime-session'"
         ).fetchone()
         assert row is not None
         assert row["finished_at"] is not None
         assert row["gpu_name"] == "NVIDIA GeForce RTX 4050"
         assert row["gpu_target"] == "sm_89"
+        assert row["mojogp_version"] == "0.26.7.0"
+        assert row["mojo_package_version"] == "1.0.0b2"
+        assert row["max_package_version"] == "26.4.0"
+        assert row["accelerator_package_name"] == "mojogp-cuda-sm89"
+        assert row["accelerator_package_version"] == "0.26.7.0"

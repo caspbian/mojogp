@@ -174,6 +174,24 @@ def get_vram_tier() -> str:
         return "xsmall"
 
 
+def skip_gpytorch_comparator_if_xsmall_over_vram(
+    n_train: int, kernel: str | None = None
+) -> None:
+    """Skip GPyTorch reference rows that exceed the local xsmall VRAM envelope."""
+    if get_vram_tier() != "xsmall":
+        return
+    if n_train >= 5000:
+        pytest.skip(
+            "GPyTorch exact reference row with n_train >= 5000 exceeds the xsmall "
+            "local GPU VRAM envelope; run on small-or-larger GPU for this comparator."
+        )
+    if kernel == "periodic" and n_train >= 2000:
+        pytest.skip(
+            "GPyTorch periodic exact reference row with n_train >= 2000 exceeds the "
+            "xsmall local GPU VRAM envelope; run on small-or-larger GPU for this comparator."
+        )
+
+
 def get_bandwidth_tier() -> str:
     """Determine a coarse bandwidth capability tier for matrix-free targets."""
     override = _tier_override("MOJOGP_BENCHMARK_BANDWIDTH_TIER_OVERRIDE")

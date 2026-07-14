@@ -30,6 +30,7 @@ class KernelType(Enum):
     LINEAR = "LinearComposable"
     RQ = "RQComposable"
     POLYNOMIAL = "PolynomialComposable"
+    PFK = "PFKComposable"
 
     # Categorical kernels (CPU precompute L x L correlation matrix, GPU lookup)
     GD = "GDKernel"
@@ -49,6 +50,7 @@ _CONTINUOUS_TYPES = {
     KernelType.LINEAR,
     KernelType.RQ,
     KernelType.POLYNOMIAL,
+    KernelType.PFK,
 }
 
 _CATEGORICAL_TYPES = {
@@ -171,6 +173,113 @@ def categorical_prediction_params(
             ) + np.maximum(diag, 0.0)
         offset += n_params
     return out.astype(np.float32)
+
+
+def _lower_tri_index(row: int, col: int) -> int:
+    return row * (row - 1) // 2 + col
+
+
+def _categorical_cholesky_factor(theta: np.ndarray, levels: int) -> np.ndarray:
+    factor = np.zeros((levels, levels), dtype=np.float64)
+    factor[0, 0] = 1.0
+    for row in range(1, levels):
+        theta_val = float(theta[_lower_tri_index(row, 0)])
+        factor[row, 0] = np.cos(theta_val)
+        sin_prod = np.sin(theta_val)
+        for col in range(1, row):
+            theta_val = float(theta[_lower_tri_index(row, col)])
+            factor[row, col] = np.cos(theta_val) * sin_prod
+            sin_prod *= np.sin(theta_val)
+        factor[row, row] = sin_prod
+    return factor
+
+
+def _categorical_corr_matrix_from_constrained_params(
+    kernel_name: str, levels: int, params: np.ndarray
+) -> np.ndarray:
+    params = np.asarray(params, dtype=np.float64)
+    corr = np.eye(levels, dtype=np.float64)
+
+    if kernel_name == "gd":
+        off_diag = np.exp(-float(params[0]))
+        corr.fill(off_diag)
+        np.fill_diagonal(corr, 1.0)
+        return corr
+
+    if kernel_name == "cr":
+        theta = params[:levels]
+        corr = np.exp(-(theta[:, None] + theta[None, :]))
+        np.fill_diagonal(corr, 1.0)
+        return corr
+
+    if kernel_name == "ehh":
+        factor = _categorical_cholesky_factor(params, levels)
+        dot = factor @ factor.T
+        log_eps_half = -13.815510558
+        corr = np.exp(log_eps_half * (1.0 - dot))
+        np.fill_diagonal(corr, 1.0)
+        return corr
+
+    if kernel_name == "hh":
+        factor = _categorical_cholesky_factor(params, levels)
+        return factor @ factor.T
+
+    if kernel_name == "fe":
+        num_angles = levels * (levels - 1) // 2
+        factor = _categorical_cholesky_factor(params[:num_angles], levels)
+        diag_params = params[num_angles : num_angles + levels]
+        dot = factor @ factor.T
+        log_eps_half = -13.815510558
+        for i in range(levels):
+            for j in range(levels):
+                if i == j:
+                    corr[i, j] = 1.0
+                else:
+                    phi = diag_params[i] + diag_params[j] + log_eps_half * (dot[i, j] - 1.0)
+                    corr[i, j] = np.exp(-phi)
+        return corr
+
+    raise ValueError(f"Unknown categorical kernel type: {kernel_name}")
+
+
+def categorical_prediction_buffers(
+    cat_specs: List[Dict[str, Any]], constrained_params: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Pack categorical prediction buffers for mixed fn-ptr kernels."""
+    constrained_params = np.asarray(constrained_params, dtype=np.float32)
+    corr_blocks: List[np.ndarray] = []
+    offsets: List[int] = []
+    levels_out: List[int] = []
+    param_offset = 0
+    corr_offset = 0
+
+    for spec in cat_specs:
+        kernel_type = spec["kernel_type"]
+        if isinstance(kernel_type, KernelType):
+            kernel_name = kernel_type.name.lower()
+            kernel_enum = kernel_type
+        else:
+            kernel_name = str(kernel_type).lower()
+            kernel_enum = _CAT_KERNEL_STR_TO_TYPE[kernel_name]
+        levels = int(spec["levels"])
+        n_params = _CAT_PARAM_COUNTS[kernel_enum](levels)
+        block = constrained_params[param_offset : param_offset + n_params]
+        corr = _categorical_corr_matrix_from_constrained_params(kernel_name, levels, block)
+        offsets.append(corr_offset)
+        levels_out.append(levels)
+        corr_blocks.append(corr.astype(np.float32).reshape(-1))
+        corr_offset += levels * levels
+        param_offset += n_params
+
+    if corr_blocks:
+        corr_flat = np.concatenate(corr_blocks).astype(np.float32)
+    else:
+        corr_flat = np.zeros(0, dtype=np.float32)
+    return (
+        corr_flat,
+        np.asarray(offsets, dtype=np.int32),
+        np.asarray(levels_out, dtype=np.int32),
+    )
 
 
 @dataclass
@@ -348,6 +457,8 @@ class KernelNode:
             # Periodic/RQ: 3 params (ls + extra + outputscale)
             if self.kernel_type == KernelType.POLYNOMIAL:
                 return 3  # degree + offset + outputscale
+            if self.kernel_type == KernelType.PFK:
+                return 2  # inverse_temperature + outputscale
             if self.kernel_type in (KernelType.PERIODIC, KernelType.RQ):
                 return 3
             return 2
@@ -412,6 +523,11 @@ class KernelNode:
             if self.kernel_type == KernelType.LINEAR:
                 return [
                     f"{base_name}_variance",
+                    f"{base_name}_outputscale",
+                ]
+            if self.kernel_type == KernelType.PFK:
+                return [
+                    f"{base_name}_inverse_temperature",
                     f"{base_name}_outputscale",
                 ]
             if self.kernel_type in (KernelType.PERIODIC, KernelType.RQ):
@@ -918,6 +1034,22 @@ class KernelNode:
             alpha_param = p[extra_idx]
             outputscale = p[extra_idx + 1]
             K = outputscale * (1.0 + sq_dist / (2.0 * alpha_param)) ** (-alpha_param)
+            return K, offset + n_params
+
+        if self.kernel_type == KernelType.PFK:
+            inverse_temperature, outputscale = p[0], p[1]
+            if np.any(X < 0.0) or np.any(X2 < 0.0):
+                raise ValueError("PFK descriptors must be non-negative")
+            s1 = np.sum(X, axis=1, keepdims=True)
+            s2 = np.sum(X2, axis=1, keepdims=True).T
+            eps = np.float64(1e-12)
+            p1 = np.divide(X, s1, out=np.zeros_like(X), where=s1 > eps)
+            p2 = np.divide(X2, s2.T, out=np.zeros_like(X2), where=s2.T > eps)
+            bc = np.sqrt(p1[:, np.newaxis, :] * p2[np.newaxis, :, :]).sum(axis=2)
+            both_empty = (s1 <= eps) & (s2 <= eps)
+            bc = np.where(both_empty, 1.0, bc)
+            bc = np.clip(bc, 0.0, 1.0)
+            K = outputscale * np.exp(-inverse_temperature * (1.0 - bc))
             return K, offset + n_params
 
         raise ValueError(f"Unknown kernel type: {self.kernel_type}")
@@ -1427,6 +1559,33 @@ class Kernel:
             active_dims=tuple(sorted(active_dims)) if active_dims is not None else None,
         )
 
+    @staticmethod
+    def pfk(
+        inverse_temperature: float = 1.0,
+        outputscale: float = 1.0,
+        ard: bool = False,
+        active_dims: Optional[List[int]] = None,
+    ) -> KernelNode:
+        """Create an internal persistence Fisher style kernel over descriptors.
+
+        This is in development and intentionally not exported from the package
+        root. The current internal route expects non-negative descriptor rows.
+        """
+        if ard:
+            raise ValueError("PFK does not support ard=True")
+        if active_dims is not None:
+            raise ValueError("PFK active_dims are not implemented in the internal route")
+        if inverse_temperature <= 0 or outputscale <= 0:
+            raise ValueError("PFK inverse_temperature and outputscale must be positive")
+        return KernelNode(
+            kernel_type=KernelType.PFK,
+            ard=False,
+            initial_values={
+                "inverse_temperature": inverse_temperature,
+                "outputscale": outputscale,
+            },
+        )
+
     # --- Categorical kernel factory methods ---
 
     @staticmethod
@@ -1590,6 +1749,7 @@ Periodic = Kernel.periodic
 Linear = Kernel.linear
 RQ = Kernel.rq
 Polynomial = Kernel.polynomial
+PFK = Kernel.pfk
 
 # Convenience aliases — categorical kernels
 GD = Kernel.gd

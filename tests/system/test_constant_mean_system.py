@@ -1,7 +1,7 @@
 """System tests for ConstantMean: ground truth recovery at scale.
 
 Validates that GP models with ConstantMean recover the true mean function
-offset from data with known ground truth. Uses larger datasets (n>=500)
+offset from data with known ground truth. Uses realistic system datasets (n>=2000)
 and tighter tolerances than unit/integration tests.
 
 Test tiers:
@@ -46,7 +46,7 @@ def _generate_ground_truth_single(
 
 
 def _generate_ground_truth_multi(
-    n = 500, d=3, T=3, true_means=None, true_noise=0.1, seed=42
+    n = 2000, d=3, T=3, true_means=None, true_noise=0.1, seed=42
 ):
     """Generate multi-output data with known per-task ground truth.
 
@@ -301,7 +301,7 @@ class TestExtendedConstantMeanRecovery:
         from mojogp.multi_output_gp import MultiOutputGP
 
         true_means = [5.0, -3.0]
-        X, Y, _ = _generate_ground_truth_multi(n = 500, d=3, T=2, true_means=true_means)
+        X, Y, _ = _generate_ground_truth_multi(n = 2000, d=3, T=2, true_means=true_means)
         gp = MultiOutputGP(kernel="rbf", ard=True)
         gp.fit(X, Y, max_iterations=100, learning_rate=0.05, verbose=False)
 

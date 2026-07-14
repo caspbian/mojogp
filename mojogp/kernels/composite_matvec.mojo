@@ -17,11 +17,11 @@ Example usage:
     )
 """
 
-from collections import InlineArray
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.sync import barrier
-from gpu.memory import external_memory
-from memory import UnsafePointer, AddressSpace
+from std.collections import InlineArray
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.sync import barrier
+from std.gpu.memory import external_memory
+from std.memory import UnsafePointer, AddressSpace
 
 from .composable_kernel import ComposableKernel
 
@@ -30,7 +30,7 @@ from .composable_kernel import ComposableKernel
 # Forward Matvec: out = (K + noise*I) @ v
 # =============================================================================
 
-fn composite_forward_matvec_8x[
+def composite_forward_matvec_8x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -56,19 +56,19 @@ fn composite_forward_matvec_8x[
         noise: Noise variance σ²
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -81,14 +81,14 @@ fn composite_forward_matvec_8x[
         # 8x unrolled main loop
         var j = 0
         while j + 7 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
-            var v4 = v_ptr[col_offset + UInt(j + 4)]
-            var v5 = v_ptr[col_offset + UInt(j + 5)]
-            var v6 = v_ptr[col_offset + UInt(j + 6)]
-            var v7 = v_ptr[col_offset + UInt(j + 7)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
+            var v4 = v_ptr[col_offset + Int(j + 4)]
+            var v5 = v_ptr[col_offset + Int(j + 5)]
+            var v6 = v_ptr[col_offset + Int(j + 6)]
+            var v7 = v_ptr[col_offset + Int(j + 7)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -101,14 +101,14 @@ fn composite_forward_matvec_8x[
             
             @parameter
             for d in range(DIM):
-                x_j0[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-                x_j1[d] = x_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-                x_j2[d] = x_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-                x_j3[d] = x_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
-                x_j4[d] = x_ptr[UInt(j + 4) * UInt(DIM) + UInt(d)]
-                x_j5[d] = x_ptr[UInt(j + 5) * UInt(DIM) + UInt(d)]
-                x_j6[d] = x_ptr[UInt(j + 6) * UInt(DIM) + UInt(d)]
-                x_j7[d] = x_ptr[UInt(j + 7) * UInt(DIM) + UInt(d)]
+                x_j0[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+                x_j1[d] = x_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+                x_j2[d] = x_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+                x_j3[d] = x_ptr[Int(j + 3) * Int(DIM) + Int(d)]
+                x_j4[d] = x_ptr[Int(j + 4) * Int(DIM) + Int(d)]
+                x_j5[d] = x_ptr[Int(j + 5) * Int(DIM) + Int(d)]
+                x_j6[d] = x_ptr[Int(j + 6) * Int(DIM) + Int(d)]
+                x_j7[d] = x_ptr[Int(j + 7) * Int(DIM) + Int(d)]
             
             sum0 += K.evaluate[DIM](x_row, x_j0, params_ptr) * v0
             sum1 += K.evaluate[DIM](x_row, x_j1, params_ptr) * v1
@@ -126,9 +126,9 @@ fn composite_forward_matvec_8x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
-            sum0 += K.evaluate[DIM](x_row, x_j, params_ptr) * v_ptr[col_offset + UInt(j)]
+            sum0 += K.evaluate[DIM](x_row, x_j, params_ptr) * v_ptr[col_offset + Int(j)]
             j += 1
         
         var total = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
@@ -143,7 +143,7 @@ fn composite_forward_matvec_8x[
 # Multi-Column Forward Matvec (4x Unrolled, Fused Columns)
 # =============================================================================
 
-fn composite_forward_matvec_multicol[
+def composite_forward_matvec_multicol[
     DIM: Int,
     NCOLS: Int,
     K: ComposableKernel,
@@ -177,10 +177,10 @@ fn composite_forward_matvec_multicol[
     # Cache x[i] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     if valid:
-        var row_offset = UInt(i) * UInt(DIM)
+        var row_offset = Int(i) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row[d] = x_ptr[row_offset + UInt(d)]
+            x_row[d] = x_ptr[row_offset + Int(d)]
 
     # Per-column accumulators
     var acc = InlineArray[Float32, NCOLS](fill=Float32(0.0))
@@ -194,10 +194,10 @@ fn composite_forward_matvec_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
         barrier()
 
         # Each valid thread computes over the tile
@@ -224,15 +224,15 @@ fn composite_forward_matvec_multicol[
     if valid:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i)] = acc[c] + noise * v_ptr[col_off + UInt(i)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i)] = acc[c] + noise * v_ptr[col_off + Int(i)]
 
 
 # =============================================================================
 # Gradient Matvec: out[p] = (dK/dtheta_p) @ v for each parameter p
 # =============================================================================
 
-fn composite_gradient_matvec_4x[
+def composite_gradient_matvec_4x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -258,22 +258,22 @@ fn composite_gradient_matvec_4x[
         num_params: Number of kernel parameters (K.num_params())
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     # Accumulate gradients for each parameter
     # We use a simple approach: one pass per parameter
     # This could be optimized by computing all gradients in one pass
     for p in range(num_params):
-        var col_offset = UInt(p) * UInt(n)
+        var col_offset = Int(p) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -282,10 +282,10 @@ fn composite_gradient_matvec_4x[
         # 4x unrolled main loop
         var j = 0
         while j + 3 < n:
-            var v0 = v_ptr[UInt(j)]
-            var v1 = v_ptr[UInt(j + 1)]
-            var v2 = v_ptr[UInt(j + 2)]
-            var v3 = v_ptr[UInt(j + 3)]
+            var v0 = v_ptr[Int(j)]
+            var v1 = v_ptr[Int(j + 1)]
+            var v2 = v_ptr[Int(j + 2)]
+            var v3 = v_ptr[Int(j + 3)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -294,10 +294,10 @@ fn composite_gradient_matvec_4x[
             
             @parameter
             for d in range(DIM):
-                x_j0[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-                x_j1[d] = x_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-                x_j2[d] = x_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-                x_j3[d] = x_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
+                x_j0[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+                x_j1[d] = x_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+                x_j2[d] = x_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+                x_j3[d] = x_ptr[Int(j + 3) * Int(DIM) + Int(d)]
             
             sum0 += K.gradient[DIM](x_row, x_j0, params_ptr, p) * v0
             sum1 += K.gradient[DIM](x_row, x_j1, params_ptr, p) * v1
@@ -311,9 +311,9 @@ fn composite_gradient_matvec_4x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
-            sum0 += K.gradient[DIM](x_row, x_j, params_ptr, p) * v_ptr[UInt(j)]
+            sum0 += K.gradient[DIM](x_row, x_j, params_ptr, p) * v_ptr[Int(j)]
             j += 1
         
         out_ptr[col_offset + row] = sum0 + sum1 + sum2 + sum3
@@ -323,7 +323,7 @@ fn composite_gradient_matvec_4x[
 # Batched Gradient Matvec: out[p, c] = (dK/dtheta_p) @ v[:, c]
 # =============================================================================
 
-fn composite_gradient_matvec_batched_4x[
+def composite_gradient_matvec_batched_4x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -352,23 +352,23 @@ fn composite_gradient_matvec_batched_4x[
         num_params: Number of kernel parameters
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     # For each parameter
     for p in range(num_params):
         # For each column
         for col in range(num_cols):
-            var v_col_offset = UInt(col) * UInt(n)
-            var out_col_offset = UInt(p * num_cols + col) * UInt(n)
+            var v_col_offset = Int(col) * Int(n)
+            var out_col_offset = Int(p * num_cols + col) * Int(n)
             
             var sum0 = Float32(0.0)
             var sum1 = Float32(0.0)
@@ -378,10 +378,10 @@ fn composite_gradient_matvec_batched_4x[
             # 4x unrolled main loop
             var j = 0
             while j + 3 < n:
-                var v0 = v_ptr[v_col_offset + UInt(j)]
-                var v1 = v_ptr[v_col_offset + UInt(j + 1)]
-                var v2 = v_ptr[v_col_offset + UInt(j + 2)]
-                var v3 = v_ptr[v_col_offset + UInt(j + 3)]
+                var v0 = v_ptr[v_col_offset + Int(j)]
+                var v1 = v_ptr[v_col_offset + Int(j + 1)]
+                var v2 = v_ptr[v_col_offset + Int(j + 2)]
+                var v3 = v_ptr[v_col_offset + Int(j + 3)]
                 
                 var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
                 var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -390,10 +390,10 @@ fn composite_gradient_matvec_batched_4x[
                 
                 @parameter
                 for d in range(DIM):
-                    x_j0[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-                    x_j1[d] = x_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-                    x_j2[d] = x_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-                    x_j3[d] = x_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
+                    x_j0[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+                    x_j1[d] = x_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+                    x_j2[d] = x_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+                    x_j3[d] = x_ptr[Int(j + 3) * Int(DIM) + Int(d)]
                 
                 sum0 += K.gradient[DIM](x_row, x_j0, params_ptr, p) * v0
                 sum1 += K.gradient[DIM](x_row, x_j1, params_ptr, p) * v1
@@ -407,9 +407,9 @@ fn composite_gradient_matvec_batched_4x[
                 var x_j = InlineArray[Float32, DIM](uninitialized=True)
                 @parameter
                 for d in range(DIM):
-                    x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                    x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
                 
-                sum0 += K.gradient[DIM](x_row, x_j, params_ptr, p) * v_ptr[v_col_offset + UInt(j)]
+                sum0 += K.gradient[DIM](x_row, x_j, params_ptr, p) * v_ptr[v_col_offset + Int(j)]
                 j += 1
             
             out_ptr[out_col_offset + row] = sum0 + sum1 + sum2 + sum3
@@ -419,7 +419,7 @@ fn composite_gradient_matvec_batched_4x[
 # Single-Parameter Gradient Matvec: out = (dK/dtheta_p) @ v for ONE parameter
 # =============================================================================
 
-fn composite_gradient_matvec_single_param_4x[
+def composite_gradient_matvec_single_param_4x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -446,16 +446,16 @@ fn composite_gradient_matvec_single_param_4x[
         param_index: Which parameter to differentiate (0 to num_params-1)
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     var sum0 = Float32(0.0)
     var sum1 = Float32(0.0)
@@ -465,10 +465,10 @@ fn composite_gradient_matvec_single_param_4x[
     # 4x unrolled main loop
     var j = 0
     while j + 3 < n:
-        var v0 = v_ptr[UInt(j)]
-        var v1 = v_ptr[UInt(j + 1)]
-        var v2 = v_ptr[UInt(j + 2)]
-        var v3 = v_ptr[UInt(j + 3)]
+        var v0 = v_ptr[Int(j)]
+        var v1 = v_ptr[Int(j + 1)]
+        var v2 = v_ptr[Int(j + 2)]
+        var v3 = v_ptr[Int(j + 3)]
         
         var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
         var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -477,10 +477,10 @@ fn composite_gradient_matvec_single_param_4x[
         
         @parameter
         for d in range(DIM):
-            x_j0[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-            x_j1[d] = x_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-            x_j2[d] = x_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-            x_j3[d] = x_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
+            x_j0[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+            x_j1[d] = x_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+            x_j2[d] = x_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+            x_j3[d] = x_ptr[Int(j + 3) * Int(DIM) + Int(d)]
         
         sum0 += K.gradient[DIM](x_row, x_j0, params_ptr, param_index) * v0
         sum1 += K.gradient[DIM](x_row, x_j1, params_ptr, param_index) * v1
@@ -494,9 +494,9 @@ fn composite_gradient_matvec_single_param_4x[
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+            x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
         
-        sum0 += K.gradient[DIM](x_row, x_j, params_ptr, param_index) * v_ptr[UInt(j)]
+        sum0 += K.gradient[DIM](x_row, x_j, params_ptr, param_index) * v_ptr[Int(j)]
         j += 1
     
     out_ptr[row] = sum0 + sum1 + sum2 + sum3
@@ -506,7 +506,7 @@ fn composite_gradient_matvec_single_param_4x[
 # Single-Parameter Batched Gradient Matvec: out[:, c] = (dK/dtheta_p) @ v[:, c]
 # =============================================================================
 
-fn composite_gradient_matvec_single_param_batched_4x[
+def composite_gradient_matvec_single_param_batched_4x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -535,21 +535,21 @@ fn composite_gradient_matvec_single_param_batched_4x[
         param_index: Which parameter to differentiate (0 to num_params-1)
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     # For each column
     for col in range(num_cols):
-        var v_col_offset = UInt(col) * UInt(n)
-        var out_col_offset = UInt(col) * UInt(n)
+        var v_col_offset = Int(col) * Int(n)
+        var out_col_offset = Int(col) * Int(n)
         
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
@@ -559,10 +559,10 @@ fn composite_gradient_matvec_single_param_batched_4x[
         # 4x unrolled main loop
         var j = 0
         while j + 3 < n:
-            var v0 = v_ptr[v_col_offset + UInt(j)]
-            var v1 = v_ptr[v_col_offset + UInt(j + 1)]
-            var v2 = v_ptr[v_col_offset + UInt(j + 2)]
-            var v3 = v_ptr[v_col_offset + UInt(j + 3)]
+            var v0 = v_ptr[v_col_offset + Int(j)]
+            var v1 = v_ptr[v_col_offset + Int(j + 1)]
+            var v2 = v_ptr[v_col_offset + Int(j + 2)]
+            var v3 = v_ptr[v_col_offset + Int(j + 3)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -571,10 +571,10 @@ fn composite_gradient_matvec_single_param_batched_4x[
             
             @parameter
             for d in range(DIM):
-                x_j0[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-                x_j1[d] = x_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-                x_j2[d] = x_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-                x_j3[d] = x_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
+                x_j0[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
+                x_j1[d] = x_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+                x_j2[d] = x_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+                x_j3[d] = x_ptr[Int(j + 3) * Int(DIM) + Int(d)]
             
             sum0 += K.gradient[DIM](x_row, x_j0, params_ptr, param_index) * v0
             sum1 += K.gradient[DIM](x_row, x_j1, params_ptr, param_index) * v1
@@ -588,9 +588,9 @@ fn composite_gradient_matvec_single_param_batched_4x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
-            sum0 += K.gradient[DIM](x_row, x_j, params_ptr, param_index) * v_ptr[v_col_offset + UInt(j)]
+            sum0 += K.gradient[DIM](x_row, x_j, params_ptr, param_index) * v_ptr[v_col_offset + Int(j)]
             j += 1
         
         out_ptr[out_col_offset + row] = sum0 + sum1 + sum2 + sum3
@@ -600,7 +600,7 @@ fn composite_gradient_matvec_single_param_batched_4x[
 # Cross-Covariance Matvec: out = K(X_test, X_train) @ v
 # =============================================================================
 
-fn composite_cross_matvec_8x[
+def composite_cross_matvec_8x[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -628,20 +628,20 @@ fn composite_cross_matvec_8x[
         num_cols: Number of RHS columns
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n_test):
+    if row >= Int(n_test):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Cache x_test[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_test_ptr[row_offset + UInt(d)]
+        x_row[d] = x_test_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n_train)
-        var out_col_offset = UInt(col) * UInt(n_test)
+        var col_offset = Int(col) * Int(n_train)
+        var out_col_offset = Int(col) * Int(n_test)
         
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
@@ -655,14 +655,14 @@ fn composite_cross_matvec_8x[
         # 8x unrolled main loop
         var j = 0
         while j + 7 < n_train:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
-            var v4 = v_ptr[col_offset + UInt(j + 4)]
-            var v5 = v_ptr[col_offset + UInt(j + 5)]
-            var v6 = v_ptr[col_offset + UInt(j + 6)]
-            var v7 = v_ptr[col_offset + UInt(j + 7)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
+            var v4 = v_ptr[col_offset + Int(j + 4)]
+            var v5 = v_ptr[col_offset + Int(j + 5)]
+            var v6 = v_ptr[col_offset + Int(j + 6)]
+            var v7 = v_ptr[col_offset + Int(j + 7)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -675,14 +675,14 @@ fn composite_cross_matvec_8x[
             
             @parameter
             for d in range(DIM):
-                x_j0[d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]
-                x_j1[d] = x_train_ptr[UInt(j + 1) * UInt(DIM) + UInt(d)]
-                x_j2[d] = x_train_ptr[UInt(j + 2) * UInt(DIM) + UInt(d)]
-                x_j3[d] = x_train_ptr[UInt(j + 3) * UInt(DIM) + UInt(d)]
-                x_j4[d] = x_train_ptr[UInt(j + 4) * UInt(DIM) + UInt(d)]
-                x_j5[d] = x_train_ptr[UInt(j + 5) * UInt(DIM) + UInt(d)]
-                x_j6[d] = x_train_ptr[UInt(j + 6) * UInt(DIM) + UInt(d)]
-                x_j7[d] = x_train_ptr[UInt(j + 7) * UInt(DIM) + UInt(d)]
+                x_j0[d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]
+                x_j1[d] = x_train_ptr[Int(j + 1) * Int(DIM) + Int(d)]
+                x_j2[d] = x_train_ptr[Int(j + 2) * Int(DIM) + Int(d)]
+                x_j3[d] = x_train_ptr[Int(j + 3) * Int(DIM) + Int(d)]
+                x_j4[d] = x_train_ptr[Int(j + 4) * Int(DIM) + Int(d)]
+                x_j5[d] = x_train_ptr[Int(j + 5) * Int(DIM) + Int(d)]
+                x_j6[d] = x_train_ptr[Int(j + 6) * Int(DIM) + Int(d)]
+                x_j7[d] = x_train_ptr[Int(j + 7) * Int(DIM) + Int(d)]
             
             sum0 += K.evaluate[DIM](x_row, x_j0, params_ptr) * v0
             sum1 += K.evaluate[DIM](x_row, x_j1, params_ptr) * v1
@@ -700,9 +700,9 @@ fn composite_cross_matvec_8x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]
             
-            sum0 += K.evaluate[DIM](x_row, x_j, params_ptr) * v_ptr[col_offset + UInt(j)]
+            sum0 += K.evaluate[DIM](x_row, x_j, params_ptr) * v_ptr[col_offset + Int(j)]
             j += 1
         
         out_ptr[out_col_offset + row] = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
@@ -712,7 +712,7 @@ fn composite_cross_matvec_8x[
 # Diagonal Extraction: diag[i] = K(x_i, x_i)
 # =============================================================================
 
-fn composite_extract_diagonal[
+def composite_extract_diagonal[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -732,16 +732,16 @@ fn composite_extract_diagonal[
         n: Number of data points
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Load x[row]
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     # K(x_i, x_i) - diagonal element
     diag_ptr[row] = K.evaluate[DIM](x_row, x_row, params_ptr)
@@ -751,7 +751,7 @@ fn composite_extract_diagonal[
 # Fused Gradient Matvec: compute ALL (dK/dtheta_p @ v) in one pass
 # =============================================================================
 
-fn _call_all_gradients[DIM: Int, NUM_PARAMS: Int, K: ComposableKernel](
+def _call_all_gradients[DIM: Int, NUM_PARAMS: Int, K: ComposableKernel](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -768,7 +768,7 @@ fn _call_all_gradients[DIM: Int, NUM_PARAMS: Int, K: ComposableKernel](
     K.all_gradients[DIM](x_i, x_j, params_ptr, grads_out)
 
 
-fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
+def composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -800,19 +800,19 @@ fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
     alias NUM_PARAMS = K.num_params()
     
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
     
     # Load x[row] into registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         
         # 4 accumulators per gradient param for ILP
         var grad_sums = InlineArray[Float32, NUM_PARAMS * 4](uninitialized=True)
@@ -823,10 +823,10 @@ fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
         # 4x unrolled main loop
         var j = 0
         while j + 3 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -835,11 +835,11 @@ fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
             
             @parameter
             for d in range(DIM):
-                var base = UInt(j) * UInt(DIM) + UInt(d)
+                var base = Int(j) * Int(DIM) + Int(d)
                 x_j0[d] = x_ptr[base]
-                x_j1[d] = x_ptr[base + UInt(DIM)]
-                x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+                x_j1[d] = x_ptr[base + Int(DIM)]
+                x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                x_j3[d] = x_ptr[base + Int(3 * DIM)]
             
             # Compute all gradients for each pair
             var dk0 = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
@@ -878,12 +878,12 @@ fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
             var dk = InlineArray[Float32, NUM_PARAMS](uninitialized=True)
             _call_all_gradients[DIM, NUM_PARAMS, K](x_row, x_j, params_ptr, dk.unsafe_ptr())
             
-            var v_j = v_ptr[col_offset + UInt(j)]
+            var v_j = v_ptr[col_offset + Int(j)]
             @parameter
             for p in range(NUM_PARAMS):
                 grad_sums_rem[p] += dk[p] * v_j
@@ -893,14 +893,14 @@ fn composite_fused_gradient_matvec_4x[DIM: Int, K: ComposableKernel](
         @parameter
         for p in range(NUM_PARAMS):
             var grad_total = grad_sums[p * 4] + grad_sums[p * 4 + 1] + grad_sums[p * 4 + 2] + grad_sums[p * 4 + 3] + grad_sums_rem[p]
-            out_ptr[UInt(p) * UInt(n * num_cols) + col_offset + UInt(row)] = grad_total
+            out_ptr[Int(p) * Int(n * num_cols) + col_offset + Int(row)] = grad_total
 
 
 # =============================================================================
 # Fused Gradient Matvec with Shared Memory (Multi-Column)
 # =============================================================================
 
-fn composite_fused_gradient_matvec_shmem_multicol[
+def composite_fused_gradient_matvec_shmem_multicol[
     DIM: Int,
     NCOLS: Int,
     K: ComposableKernel,
@@ -937,10 +937,10 @@ fn composite_fused_gradient_matvec_shmem_multicol[
     # Cache x[i] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     if valid:
-        var row_offset = UInt(i) * UInt(DIM)
+        var row_offset = Int(i) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row[d] = x_ptr[row_offset + UInt(d)]
+            x_row[d] = x_ptr[row_offset + Int(d)]
 
     # Accumulators: NUM_PARAMS gradient outputs × NCOLS columns
     # Layout: grad_acc[p * NCOLS + c]
@@ -954,10 +954,10 @@ fn composite_fused_gradient_matvec_shmem_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
         barrier()
 
         if valid:
@@ -993,14 +993,14 @@ fn composite_fused_gradient_matvec_shmem_multicol[
         for p in range(NUM_PARAMS):
             @parameter
             for c in range(NCOLS):
-                out_ptr[UInt(p) * UInt(n * NCOLS) + UInt(c) * UInt(n) + UInt(i)] = grad_acc[p * NCOLS + c]
+                out_ptr[Int(p) * Int(n * NCOLS) + Int(c) * Int(n) + Int(i)] = grad_acc[p * NCOLS + c]
 
 
 # =============================================================================
 # Cross-Covariance Matrix Materialization
 # =============================================================================
 
-fn composite_cross_covariance_gpu[
+def composite_cross_covariance_gpu[
     DIM: Int,
     K: ComposableKernel,
 ](
@@ -1027,25 +1027,25 @@ fn composite_cross_covariance_gpu[
         n_test: Number of test points
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n_train):
+    if row >= Int(n_train):
         return
 
-    var row_offset = UInt(row) * UInt(DIM)
+    var row_offset = Int(row) * Int(DIM)
 
     # Cache x_train[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_train_ptr[row_offset + UInt(d)]
+        x_row[d] = x_train_ptr[row_offset + Int(d)]
 
     # Compute K(x_train_row, x_test_j) for each test point j
     for j in range(n_test):
-        var j_offset = UInt(j) * UInt(DIM)
+        var j_offset = Int(j) * Int(DIM)
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_test_ptr[j_offset + UInt(d)]
+            x_j[d] = x_test_ptr[j_offset + Int(d)]
 
         var kval = K.evaluate[DIM](x_row, x_j, params_ptr)
         # Column-major: element (row, j) at j * n_train + row
-        out_ptr[UInt(j) * UInt(n_train) + UInt(row)] = kval
+        out_ptr[Int(j) * Int(n_train) + Int(row)] = kval

@@ -10,31 +10,23 @@ Provides:
   - bulk_copy_from_ptr(): UnsafePointer -> numpy array via ctypes.memmove
 """
 
-from python import PythonObject, Python
-from gpu.host import HostBuffer
+from std.python import PythonObject, Python
+from std.gpu.host import HostBuffer
 
 
-fn py_to_f32(py_obj: PythonObject) raises -> Float32:
+def py_to_f32(py_obj: PythonObject) raises -> Float32:
     """Convert a Python object to Float32.
 
-    Uses Python's float() builtin to ensure we get a Python float,
-    then converts to Mojo Float32.
+    Uses Mojo's direct Python float conversion path. For bulk array copies, use
+    bulk_copy_to_host_buffer() instead.
 
-    NOTE: This function is expensive (~5 Python interop calls per element).
-    For bulk array copies, use bulk_copy_to_host_buffer() instead.
+    NOTE: This function is still per-element Python interop. For bulk array
+    copies, use bulk_copy_to_host_buffer() instead.
     """
-    # Use Python's float() to convert to a Python float
-    var builtins = Python.import_module("builtins")
-    var py_float = builtins.float(py_obj)
-    # Now convert to Mojo - use __index__ or direct conversion
-    # The PythonObject should now be a Python float which can be converted
-    var f64 = py_float.__float__()
-    # Convert the Python float to Mojo Float64 using string parsing as fallback
-    var str_val = String(py_float)
-    return Float32(atof(str_val))
+    return Float32(Float64(py=py_obj))
 
 
-fn bulk_copy_to_host_buffer(
+def bulk_copy_to_host_buffer(
     np_array: PythonObject,
     host_buf: HostBuffer[DType.float32],
     num_elements: Int,
@@ -55,11 +47,23 @@ fn bulk_copy_to_host_buffer(
     """
     var ctypes = Python.import_module("ctypes")
     var dst_addr = Int(host_buf.unsafe_ptr())
-    var src_addr = Int(np_array.ctypes.data)
+    var src_addr = Int(py=np_array.ctypes.data)
     ctypes.memmove(dst_addr, src_addr, num_elements * 4)  # 4 bytes per float32
 
 
-fn bulk_copy_from_host_buffer(
+def bulk_copy_int32_to_host_buffer(
+    np_array: PythonObject,
+    host_buf: HostBuffer[DType.int32],
+    num_elements: Int,
+) raises:
+    """Bulk copy from a contiguous int32 numpy array into a HostBuffer."""
+    var ctypes = Python.import_module("ctypes")
+    var dst_addr = Int(host_buf.unsafe_ptr())
+    var src_addr = Int(py=np_array.ctypes.data)
+    ctypes.memmove(dst_addr, src_addr, num_elements * 4)
+
+
+def bulk_copy_from_host_buffer(
     host_buf: HostBuffer[DType.float32],
     num_elements: Int,
 ) raises -> PythonObject:
@@ -79,12 +83,12 @@ fn bulk_copy_from_host_buffer(
     var ctypes = Python.import_module("ctypes")
     var result = np.empty(num_elements, dtype=np.float32)
     var src_addr = Int(host_buf.unsafe_ptr())
-    var dst_addr = Int(result.ctypes.data)
+    var dst_addr = Int(py=result.ctypes.data)
     ctypes.memmove(dst_addr, src_addr, num_elements * 4)
     return result
 
 
-fn bulk_copy_from_ptr_addr(
+def bulk_copy_from_ptr_addr(
     src_addr: Int,
     num_elements: Int,
 ) raises -> PythonObject:
@@ -103,6 +107,6 @@ fn bulk_copy_from_ptr_addr(
     var np = Python.import_module("numpy")
     var ctypes = Python.import_module("ctypes")
     var result = np.empty(num_elements, dtype=np.float32)
-    var dst_addr = Int(result.ctypes.data)
+    var dst_addr = Int(py=result.ctypes.data)
     ctypes.memmove(dst_addr, src_addr, num_elements * 4)
     return result

@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from mojogp.specialization import merge_specialization_config
-
 from tests.benchmarks.gpytorch.single_output_scaling import (
     run_gpytorch_single_output_scaling_module,
 )
@@ -272,6 +270,8 @@ def run_single_output_scaling_subprocess(
     case_id = _apply_case_variant(case_id, case_variant)
     if case_variant not in (None, "", "default"):
         benchmark_group_id = f"{benchmark_group_id}.variant.{case_variant}"
+    from mojogp.specialization import merge_specialization_config
+
     config = merge_specialization_config(
         {
             "framework": framework,

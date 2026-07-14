@@ -4,9 +4,9 @@ Provides efficient GPU kernels to compute K[i,j] = k(x[i], x[j]) for all pairs.
 Supports all 8 kernel types and ARD variants.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
 
 from .kernel_functions import (
     rbf_kernel_unified,
@@ -24,7 +24,7 @@ from .constants import MAX_SUPPORTED_DIM
 # Generic Kernel Materialization Template
 # =============================================================================
 
-fn kernel_materialize[
+def kernel_materialize[
     DIM: Int,
     kernel_fn: fn[D: Int](
         InlineArray[Float32, D],
@@ -54,7 +54,7 @@ fn kernel_materialize[
     var i = block_idx.x * block_dim.x + thread_idx.x
     var j = block_idx.y * block_dim.y + thread_idx.y
     
-    if i >= UInt(n) or j >= UInt(n):
+    if i >= Int(n) or j >= Int(n):
         return
     
     # Load x[i] and x[j]
@@ -63,21 +63,21 @@ fn kernel_materialize[
     
     @parameter
     for d in range(DIM):
-        x_i[d] = x_ptr[UInt(i) * UInt(DIM) + UInt(d)]
-        x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+        x_i[d] = x_ptr[Int(i) * Int(DIM) + Int(d)]
+        x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
     
     # Compute kernel value
     var k_ij = kernel_fn[DIM](x_i, x_j, params)
     
     # Store result (row-major)
-    K_ptr[UInt(i) * UInt(n) + UInt(j)] = k_ij
+    K_ptr[Int(i) * Int(n) + Int(j)] = k_ij
 
 
 # =============================================================================
 # Dispatcher for Kernel Materialization
 # =============================================================================
 
-fn materialize_kernel_matrix(
+def materialize_kernel_matrix(
     ctx: DeviceContext,
     K_device: DeviceBuffer[DType.float32],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -192,10 +192,10 @@ fn materialize_kernel_matrix(
 # =============================================================================
 
 from .composable_kernel import ComposableKernel
-from collections import InlineArray
+from std.collections import InlineArray
 
 
-fn kernel_materialize_composite[DIM: Int, K: ComposableKernel](
+def kernel_materialize_composite[DIM: Int, K: ComposableKernel](
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × n output (row-major)
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × DIM input (row-major)
     params_ptr: UnsafePointer[Float32, MutAnyOrigin],  # Flat parameter array
@@ -215,7 +215,7 @@ fn kernel_materialize_composite[DIM: Int, K: ComposableKernel](
     var i = block_idx.x * block_dim.x + thread_idx.x
     var j = block_idx.y * block_dim.y + thread_idx.y
     
-    if i >= UInt(n) or j >= UInt(n):
+    if i >= Int(n) or j >= Int(n):
         return
     
     # Load x[i] and x[j] into registers
@@ -224,14 +224,14 @@ fn kernel_materialize_composite[DIM: Int, K: ComposableKernel](
     
     @parameter
     for d in range(DIM):
-        x_i[d] = x_ptr[UInt(i) * UInt(DIM) + UInt(d)]
-        x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+        x_i[d] = x_ptr[Int(i) * Int(DIM) + Int(d)]
+        x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
     
     # Compute kernel value using composite kernel
-    K_ptr[UInt(i) * UInt(n) + UInt(j)] = K.evaluate[DIM](x_i, x_j, params_ptr)
+    K_ptr[Int(i) * Int(n) + Int(j)] = K.evaluate[DIM](x_i, x_j, params_ptr)
 
 
-fn kernel_materialize_composite_gradient[DIM: Int, K: ComposableKernel](
+def kernel_materialize_composite_gradient[DIM: Int, K: ComposableKernel](
     dK_ptr: UnsafePointer[Float32, MutAnyOrigin],  # n × n output (row-major)
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],   # n × DIM input (row-major)
     params_ptr: UnsafePointer[Float32, MutAnyOrigin],  # Flat parameter array
@@ -253,7 +253,7 @@ fn kernel_materialize_composite_gradient[DIM: Int, K: ComposableKernel](
     var i = block_idx.x * block_dim.x + thread_idx.x
     var j = block_idx.y * block_dim.y + thread_idx.y
     
-    if i >= UInt(n) or j >= UInt(n):
+    if i >= Int(n) or j >= Int(n):
         return
     
     # Load x[i] and x[j] into registers
@@ -262,14 +262,14 @@ fn kernel_materialize_composite_gradient[DIM: Int, K: ComposableKernel](
     
     @parameter
     for d in range(DIM):
-        x_i[d] = x_ptr[UInt(i) * UInt(DIM) + UInt(d)]
-        x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+        x_i[d] = x_ptr[Int(i) * Int(DIM) + Int(d)]
+        x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
     
     # Compute gradient value using composite kernel
-    dK_ptr[UInt(i) * UInt(n) + UInt(j)] = K.gradient[DIM](x_i, x_j, params_ptr, param_idx)
+    dK_ptr[Int(i) * Int(n) + Int(j)] = K.gradient[DIM](x_i, x_j, params_ptr, param_idx)
 
 
-fn materialize_composite_kernel_matrix[DIM: Int, K: ComposableKernel](
+def materialize_composite_kernel_matrix[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     K_device: DeviceBuffer[DType.float32],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],  # Device pointer
@@ -297,7 +297,7 @@ fn materialize_composite_kernel_matrix[DIM: Int, K: ComposableKernel](
     ctx.synchronize()
 
 
-fn materialize_composite_gradient_matrix[DIM: Int, K: ComposableKernel](
+def materialize_composite_gradient_matrix[DIM: Int, K: ComposableKernel](
     ctx: DeviceContext,
     dK_device: DeviceBuffer[DType.float32],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],  # Device pointer
@@ -327,7 +327,7 @@ fn materialize_composite_gradient_matrix[DIM: Int, K: ComposableKernel](
     ctx.synchronize()
 
 
-fn kernel_extract_diagonal_from_matrix(
+def kernel_extract_diagonal_from_matrix(
     diag_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n] output
     K_ptr: UnsafePointer[Float32, MutAnyOrigin],     # [n, n] input (row-major)
     n: Int,
@@ -342,13 +342,13 @@ fn kernel_extract_diagonal_from_matrix(
         n: Matrix dimension
     """
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i >= UInt(n):
+    if i >= Int(n):
         return
     
-    diag_ptr[i] = K_ptr[UInt(i) * UInt(n) + UInt(i)]
+    diag_ptr[i] = K_ptr[Int(i) * Int(n) + Int(i)]
 
 
-fn extract_diagonal_from_matrix(
+def extract_diagonal_from_matrix(
     ctx: DeviceContext,
     diag_device: DeviceBuffer[DType.float32],
     K_device: DeviceBuffer[DType.float32],

@@ -374,10 +374,10 @@ class TestEndToEnd:
             ir, schedule, "test_rbf", kernel_type_str="RBFComposable", dim=5
         )
 
-        assert "fn fused_forward_matvec_ncols" in code
-        assert "fn fused_all_gradients_matvec_ncols" in code
-        assert "fn fused_cross_matvec_ncols" in code
-        assert "fn fused_extract_diagonal" in code
+        assert "def fused_forward_matvec_ncols" in code
+        assert "def fused_all_gradients_matvec_ncols" in code
+        assert "def fused_cross_matvec_ncols" in code
+        assert "def fused_extract_diagonal" in code
         assert "JITAdapter" in code
         assert "PyInit_test_rbf" in code
         assert "math_exp" in code
@@ -388,5 +388,5 @@ class TestEndToEnd:
 
         code = generate_fn_ptr_module(RBF(), dim=5, module_name="test_rbf_fn_ptr")
 
-        assert "fn _use_splitj_forward(n: Int)" in code
+        assert "def _use_splitj_forward(n: Int)" in code
         assert "return True and n >= 2000" in code

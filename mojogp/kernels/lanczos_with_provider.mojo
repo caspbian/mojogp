@@ -9,10 +9,10 @@ has been removed. Log-det is now computed via CG tridiagonals in
 combined_inv_quad_logdet.mojo.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from memory import UnsafePointer
-from math import sqrt
-from random import random_float64
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.memory import UnsafePointer
+from std.math import sqrt
+from std.random import random_float64
 
 from .matvec_provider import MatvecProvider
 from .native_numerics import tridiagonal_eigh_native
@@ -38,7 +38,7 @@ struct LanczosRootResult(Copyable):
     var rank: Int
     var n: Int
     
-    fn __init__(out self, root: HostBuffer[float_dtype], rank: Int, n: Int):
+    def __init__(out self, root: HostBuffer[float_dtype], rank: Int, n: Int):
         self.root = root
         self.rank = rank
         self.n = n
@@ -61,7 +61,7 @@ alias LANCZOS_BREAKDOWN_TOL = Float32(1e-10)  # Tolerance for Lanczos breakdown
 # Host Function: Compute Lanczos Root for LOVE
 # =============================================================================
 
-fn compute_lanczos_root_with_provider[T: MatvecProvider](
+def compute_lanczos_root_with_provider[T: MatvecProvider](
     provider: T,
     lanczos_iter: Int = 20,
 ) raises -> LanczosRootResult:

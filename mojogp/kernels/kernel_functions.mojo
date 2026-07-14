@@ -6,14 +6,14 @@ These functions compute kernel values and are shared across:
 - Cross-covariance (prediction)
 """
 
-from math import exp as math_exp, sqrt, sin, cos, log
-from memory import UnsafePointer
+from std.math import exp as math_exp, sqrt, sin, cos, log
+from std.memory import UnsafePointer
 from .constants import SQRT3, SQRT5, PI
 from .kernel_params import KernelParams
 
 
 @always_inline
-fn rbf_kernel_value[DIM: Int](
+def rbf_kernel_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscale: Float32,
@@ -30,7 +30,7 @@ fn rbf_kernel_value[DIM: Int](
 
 
 @always_inline
-fn rbf_ard_kernel_value[DIM: Int](
+def rbf_ard_kernel_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -47,7 +47,7 @@ fn rbf_ard_kernel_value[DIM: Int](
 
 
 @always_inline
-fn matern_kernel_value[DIM: Int](
+def matern_kernel_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscale: Float32,
@@ -79,7 +79,7 @@ fn matern_kernel_value[DIM: Int](
 
 
 @always_inline
-fn matern_ard_kernel_value[DIM: Int](
+def matern_ard_kernel_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -113,7 +113,7 @@ fn matern_ard_kernel_value[DIM: Int](
 # ============================================================================
 
 @always_inline
-fn rbf_gradient_value[DIM: Int](
+def rbf_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscale: Float32,
@@ -136,7 +136,7 @@ fn rbf_gradient_value[DIM: Int](
 
 
 @always_inline
-fn rbf_ard_gradient_value[DIM: Int](
+def rbf_ard_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -166,7 +166,7 @@ fn rbf_ard_gradient_value[DIM: Int](
 
 
 @always_inline
-fn matern_gradient_value[DIM: Int](
+def matern_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscale: Float32,
@@ -199,7 +199,7 @@ fn matern_gradient_value[DIM: Int](
 
 
 @always_inline
-fn matern_ard_gradient_value[DIM: Int](
+def matern_ard_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -240,7 +240,7 @@ fn matern_ard_gradient_value[DIM: Int](
 
 
 @always_inline
-fn rq_ard_gradient_value[DIM: Int](
+def rq_ard_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -282,7 +282,7 @@ fn rq_ard_gradient_value[DIM: Int](
 # ============================================================================
 
 @always_inline
-fn rbf_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def rbf_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -311,7 +311,7 @@ fn rbf_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn rbf_kernel_iso[DIM: Int](
+def rbf_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -319,7 +319,7 @@ fn rbf_kernel_iso[DIM: Int](
     return rbf_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn rbf_kernel_ard[DIM: Int](
+def rbf_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -328,7 +328,7 @@ fn rbf_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn rbf_kernel_unified[DIM: Int](
+def rbf_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -341,7 +341,7 @@ fn rbf_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn _matern_scaled_distance[DIM: Int, IS_ARD: Bool](
+def _matern_scaled_distance[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -368,7 +368,7 @@ fn _matern_scaled_distance[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern12_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def matern12_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -384,7 +384,7 @@ fn matern12_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern12_kernel_iso[DIM: Int](
+def matern12_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -392,7 +392,7 @@ fn matern12_kernel_iso[DIM: Int](
     return matern12_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn matern12_kernel_ard[DIM: Int](
+def matern12_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -401,7 +401,7 @@ fn matern12_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn matern32_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def matern32_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -418,7 +418,7 @@ fn matern32_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern32_kernel_iso[DIM: Int](
+def matern32_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -426,7 +426,7 @@ fn matern32_kernel_iso[DIM: Int](
     return matern32_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn matern32_kernel_ard[DIM: Int](
+def matern32_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -435,7 +435,7 @@ fn matern32_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn matern52_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def matern52_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -452,7 +452,7 @@ fn matern52_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern52_kernel_iso[DIM: Int](
+def matern52_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -460,7 +460,7 @@ fn matern52_kernel_iso[DIM: Int](
     return matern52_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn matern52_kernel_ard[DIM: Int](
+def matern52_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -469,7 +469,7 @@ fn matern52_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn matern_kernel_unified[DIM: Int](
+def matern_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -493,7 +493,7 @@ fn matern_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn periodic_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def periodic_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -537,7 +537,7 @@ fn periodic_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn periodic_kernel_iso[DIM: Int](
+def periodic_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -545,7 +545,7 @@ fn periodic_kernel_iso[DIM: Int](
     return periodic_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn periodic_kernel_ard[DIM: Int](
+def periodic_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -554,7 +554,7 @@ fn periodic_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn periodic_kernel_unified[DIM: Int](
+def periodic_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -567,7 +567,7 @@ fn periodic_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn rq_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def rq_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -601,7 +601,7 @@ fn rq_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn rq_kernel_iso[DIM: Int](
+def rq_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -609,7 +609,7 @@ fn rq_kernel_iso[DIM: Int](
     return rq_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn rq_kernel_ard[DIM: Int](
+def rq_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -618,7 +618,7 @@ fn rq_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn rq_kernel_unified[DIM: Int](
+def rq_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -631,7 +631,7 @@ fn rq_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn linear_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def linear_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -659,7 +659,7 @@ fn linear_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn linear_kernel_iso[DIM: Int](
+def linear_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -667,7 +667,7 @@ fn linear_kernel_iso[DIM: Int](
     return linear_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn linear_kernel_ard[DIM: Int](
+def linear_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -676,7 +676,7 @@ fn linear_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn linear_kernel_unified[DIM: Int](
+def linear_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -689,7 +689,7 @@ fn linear_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn polynomial_kernel_specialized[DIM: Int, IS_ARD: Bool](
+def polynomial_kernel_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -720,7 +720,7 @@ fn polynomial_kernel_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn polynomial_kernel_iso[DIM: Int](
+def polynomial_kernel_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -728,7 +728,7 @@ fn polynomial_kernel_iso[DIM: Int](
     return polynomial_kernel_specialized[DIM, False](x_i, x_j, params)
 
 @always_inline
-fn polynomial_kernel_ard[DIM: Int](
+def polynomial_kernel_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -737,7 +737,7 @@ fn polynomial_kernel_ard[DIM: Int](
 
 
 @always_inline
-fn polynomial_kernel_unified[DIM: Int](
+def polynomial_kernel_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -750,7 +750,7 @@ fn polynomial_kernel_unified[DIM: Int](
 
 
 @always_inline
-fn kernel_self_value[DIM: Int](
+def kernel_self_value[DIM: Int](
     x: InlineArray[Float32, DIM],
     params: KernelParams,
     kernel_type: Int,
@@ -827,7 +827,7 @@ fn kernel_self_value[DIM: Int](
 # ============================================================================
 
 @always_inline
-fn rbf_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def rbf_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -867,7 +867,7 @@ fn rbf_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn rbf_gradient_iso[DIM: Int](
+def rbf_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -876,7 +876,7 @@ fn rbf_gradient_iso[DIM: Int](
     return rbf_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn rbf_gradient_ard[DIM: Int](
+def rbf_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -886,7 +886,7 @@ fn rbf_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn rbf_gradient_unified[DIM: Int](
+def rbf_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -900,7 +900,7 @@ fn rbf_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn rbf_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def rbf_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -946,7 +946,7 @@ fn rbf_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
 
 
 @always_inline
-fn matern_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def matern_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1009,7 +1009,7 @@ fn matern_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
 
 
 @always_inline
-fn periodic_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def periodic_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1070,7 +1070,7 @@ fn periodic_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
 
 
 @always_inline
-fn rq_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def rq_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1125,7 +1125,7 @@ fn rq_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
 
 
 @always_inline
-fn linear_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def linear_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1164,7 +1164,7 @@ fn linear_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
 
 
 @always_inline
-fn matern12_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def matern12_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1206,7 +1206,7 @@ fn matern12_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern12_gradient_iso[DIM: Int](
+def matern12_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1215,7 +1215,7 @@ fn matern12_gradient_iso[DIM: Int](
     return matern12_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn matern12_gradient_ard[DIM: Int](
+def matern12_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1225,7 +1225,7 @@ fn matern12_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn matern32_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def matern32_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1268,7 +1268,7 @@ fn matern32_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern32_gradient_iso[DIM: Int](
+def matern32_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1277,7 +1277,7 @@ fn matern32_gradient_iso[DIM: Int](
     return matern32_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn matern32_gradient_ard[DIM: Int](
+def matern32_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1287,7 +1287,7 @@ fn matern32_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn matern52_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def matern52_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1332,7 +1332,7 @@ fn matern52_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn matern52_gradient_iso[DIM: Int](
+def matern52_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1341,7 +1341,7 @@ fn matern52_gradient_iso[DIM: Int](
     return matern52_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn matern52_gradient_ard[DIM: Int](
+def matern52_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1351,7 +1351,7 @@ fn matern52_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn matern_gradient_unified[DIM: Int](
+def matern_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1376,7 +1376,7 @@ fn matern_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn periodic_ard_gradient_value[DIM: Int](
+def periodic_ard_gradient_value[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     lengthscales_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -1413,7 +1413,7 @@ fn periodic_ard_gradient_value[DIM: Int](
 
 
 @always_inline
-fn periodic_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def periodic_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1452,7 +1452,7 @@ fn periodic_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn periodic_gradient_iso[DIM: Int](
+def periodic_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1461,7 +1461,7 @@ fn periodic_gradient_iso[DIM: Int](
     return periodic_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn periodic_gradient_ard[DIM: Int](
+def periodic_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1471,7 +1471,7 @@ fn periodic_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn periodic_gradient_unified[DIM: Int](
+def periodic_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1485,7 +1485,7 @@ fn periodic_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn rq_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def rq_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1520,7 +1520,7 @@ fn rq_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn rq_gradient_iso[DIM: Int](
+def rq_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1529,7 +1529,7 @@ fn rq_gradient_iso[DIM: Int](
     return rq_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn rq_gradient_ard[DIM: Int](
+def rq_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1539,7 +1539,7 @@ fn rq_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn rq_gradient_unified[DIM: Int](
+def rq_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1553,7 +1553,7 @@ fn rq_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn periodic_gradient_period_unified[DIM: Int](
+def periodic_gradient_period_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1588,7 +1588,7 @@ fn periodic_gradient_period_unified[DIM: Int](
 
 
 @always_inline
-fn rq_gradient_alpha_unified[DIM: Int](
+def rq_gradient_alpha_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1621,7 +1621,7 @@ fn rq_gradient_alpha_unified[DIM: Int](
 
 
 @always_inline
-fn linear_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def linear_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1640,7 +1640,7 @@ fn linear_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn linear_gradient_iso[DIM: Int](
+def linear_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1649,7 +1649,7 @@ fn linear_gradient_iso[DIM: Int](
     return linear_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn linear_gradient_ard[DIM: Int](
+def linear_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1659,7 +1659,7 @@ fn linear_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn linear_gradient_unified[DIM: Int](
+def linear_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1673,7 +1673,7 @@ fn linear_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn linear_gradient_variance_specialized[DIM: Int, IS_ARD: Bool](
+def linear_gradient_variance_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1696,7 +1696,7 @@ fn linear_gradient_variance_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn linear_gradient_variance_iso[DIM: Int](
+def linear_gradient_variance_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1705,7 +1705,7 @@ fn linear_gradient_variance_iso[DIM: Int](
     return linear_gradient_variance_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn linear_gradient_variance_ard[DIM: Int](
+def linear_gradient_variance_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1715,7 +1715,7 @@ fn linear_gradient_variance_ard[DIM: Int](
 
 
 @always_inline
-fn linear_gradient_variance_unified[DIM: Int](
+def linear_gradient_variance_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1729,7 +1729,7 @@ fn linear_gradient_variance_unified[DIM: Int](
 
 
 @always_inline
-fn polynomial_gradient_specialized[DIM: Int, IS_ARD: Bool](
+def polynomial_gradient_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1756,7 +1756,7 @@ fn polynomial_gradient_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn polynomial_gradient_iso[DIM: Int](
+def polynomial_gradient_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1765,7 +1765,7 @@ fn polynomial_gradient_iso[DIM: Int](
     return polynomial_gradient_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn polynomial_gradient_ard[DIM: Int](
+def polynomial_gradient_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1775,7 +1775,7 @@ fn polynomial_gradient_ard[DIM: Int](
 
 
 @always_inline
-fn polynomial_gradient_unified[DIM: Int](
+def polynomial_gradient_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1789,7 +1789,7 @@ fn polynomial_gradient_unified[DIM: Int](
 
 
 @always_inline
-fn polynomial_gradient_offset_specialized[DIM: Int, IS_ARD: Bool](
+def polynomial_gradient_offset_specialized[DIM: Int, IS_ARD: Bool](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1821,7 +1821,7 @@ fn polynomial_gradient_offset_specialized[DIM: Int, IS_ARD: Bool](
 
 
 @always_inline
-fn polynomial_gradient_offset_iso[DIM: Int](
+def polynomial_gradient_offset_iso[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1830,7 +1830,7 @@ fn polynomial_gradient_offset_iso[DIM: Int](
     return polynomial_gradient_offset_specialized[DIM, False](x_i, x_j, params, grad_dim)
 
 @always_inline
-fn polynomial_gradient_offset_ard[DIM: Int](
+def polynomial_gradient_offset_ard[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1840,7 +1840,7 @@ fn polynomial_gradient_offset_ard[DIM: Int](
 
 
 @always_inline
-fn polynomial_gradient_offset_unified[DIM: Int](
+def polynomial_gradient_offset_unified[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,
@@ -1854,7 +1854,7 @@ fn polynomial_gradient_offset_unified[DIM: Int](
 
 
 @always_inline
-fn polynomial_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
+def polynomial_fused_gradient_ard[DIM: Int, NUM_PARAMS: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
     params: KernelParams,

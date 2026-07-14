@@ -110,7 +110,7 @@ def collect_math_imports(kernel: IRKernel) -> str:
         imports.append("sqrt")
     imports = sorted(set(imports))
 
-    return f"from math import {', '.join(imports)}"
+    return f"from std.math import {', '.join(imports)}"
 
 
 def _collect_fns_recursive(expr, fns: set):

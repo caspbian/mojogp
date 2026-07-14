@@ -11,8 +11,8 @@ CategoricalCorrelationState.
 Reference: Saves et al. (2023), arXiv:2211.08262v4
 """
 
-from math import exp as math_exp, log, sqrt, sin, cos
-from memory import UnsafePointer
+from std.math import exp as math_exp, log, sqrt, sin, cos
+from std.memory import UnsafePointer
 from .constants import PI
 from .categorical_kernel import (
     compute_gd_correlation,
@@ -50,12 +50,12 @@ trait CategoricalKernel:
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         """Number of learnable parameters for a variable with L levels."""
         ...
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -72,7 +72,7 @@ trait CategoricalKernel:
         ...
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -93,17 +93,17 @@ trait CategoricalKernel:
         ...
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         """Default raw (unconstrained) parameter initialization."""
         ...
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         """Raw -> constrained space."""
         ...
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         """Chain rule derivative: d(constrained)/d(raw)."""
         ...
 
@@ -114,7 +114,7 @@ trait CategoricalKernel:
 
 
 @always_inline
-fn _softplus(x: Float32) -> Float32:
+def _softplus(x: Float32) -> Float32:
     """Softplus: log(1 + exp(x)). Numerically stable."""
     if x > Float32(20.0):
         return x
@@ -122,7 +122,7 @@ fn _softplus(x: Float32) -> Float32:
 
 
 @always_inline
-fn _softplus_derivative(x: Float32) -> Float32:
+def _softplus_derivative(x: Float32) -> Float32:
     """Derivative of softplus: sigmoid(x) = 1/(1+exp(-x))."""
     if x > Float32(20.0):
         return Float32(1.0)
@@ -131,7 +131,7 @@ fn _softplus_derivative(x: Float32) -> Float32:
 
 
 @always_inline
-fn _sigmoid(x: Float32) -> Float32:
+def _sigmoid(x: Float32) -> Float32:
     """Sigmoid: 1 / (1 + exp(-x))."""
     if x > Float32(20.0):
         return Float32(1.0)
@@ -141,7 +141,7 @@ fn _sigmoid(x: Float32) -> Float32:
 
 
 @always_inline
-fn _sigmoid_derivative(x: Float32) -> Float32:
+def _sigmoid_derivative(x: Float32) -> Float32:
     """Derivative of sigmoid: sigmoid(x) * (1 - sigmoid(x))."""
     var s = _sigmoid(x)
     return s * (Float32(1.0) - s)
@@ -160,11 +160,11 @@ struct GDKernel(CategoricalKernel):
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         return 1
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -173,7 +173,7 @@ struct GDKernel(CategoricalKernel):
         compute_gd_correlation(R_ptr, theta_ptr[0], L)
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -184,16 +184,16 @@ struct GDKernel(CategoricalKernel):
         compute_gd_gradient(dR_ptr, theta_ptr[0], L)
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         # inv_softplus(0.5) = log(exp(0.5) - 1)
         return log(math_exp(Float32(0.5)) - Float32(1.0))
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _softplus(raw)
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _softplus_derivative(raw)
 
 
@@ -209,11 +209,11 @@ struct CRKernel(CategoricalKernel):
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         return L
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -222,7 +222,7 @@ struct CRKernel(CategoricalKernel):
         compute_cr_correlation(R_ptr, theta_ptr, L)
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -233,16 +233,16 @@ struct CRKernel(CategoricalKernel):
         compute_cr_gradient(dR_ptr, theta_ptr, L, param_index)
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         # inv_softplus(0.3) = log(exp(0.3) - 1)
         return log(math_exp(Float32(0.3)) - Float32(1.0))
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _softplus(raw)
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _softplus_derivative(raw)
 
 
@@ -260,11 +260,11 @@ struct EHHKernel(CategoricalKernel):
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         return L * (L - 1) // 2
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -273,7 +273,7 @@ struct EHHKernel(CategoricalKernel):
         compute_ehh_correlation(R_ptr, theta_ptr, L, work_ptr)
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -284,16 +284,16 @@ struct EHHKernel(CategoricalKernel):
         compute_ehh_gradient(dR_ptr, theta_ptr, R_ptr, L, param_index, work_ptr)
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         # inv_sigmoid(0.25) = log(0.25 / 0.75)
         return log(Float32(0.25) / Float32(0.75))
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _sigmoid(raw) * PI
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _sigmoid_derivative(raw) * PI
 
 
@@ -310,11 +310,11 @@ struct HHKernel(CategoricalKernel):
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         return L * (L - 1) // 2
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -323,7 +323,7 @@ struct HHKernel(CategoricalKernel):
         compute_hh_correlation(R_ptr, theta_ptr, L, work_ptr)
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -335,15 +335,15 @@ struct HHKernel(CategoricalKernel):
         compute_hh_gradient(dR_ptr, theta_ptr, L, param_index, work_ptr)
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         return log(Float32(0.25) / Float32(0.75))
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _sigmoid(raw) * PI
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         return _sigmoid_derivative(raw) * PI
 
 
@@ -360,11 +360,11 @@ struct FEKernel(CategoricalKernel):
     """
 
     @staticmethod
-    fn num_params(L: Int) -> Int:
+    def num_params(L: Int) -> Int:
         return L * (L + 1) // 2
 
     @staticmethod
-    fn compute_correlation(
+    def compute_correlation(
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         L: Int,
@@ -373,7 +373,7 @@ struct FEKernel(CategoricalKernel):
         compute_fe_correlation(R_ptr, theta_ptr, L, work_ptr)
 
     @staticmethod
-    fn compute_gradient(
+    def compute_gradient(
         dR_ptr: UnsafePointer[Float32, MutAnyOrigin],
         theta_ptr: UnsafePointer[Float32, MutAnyOrigin],
         R_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -384,7 +384,7 @@ struct FEKernel(CategoricalKernel):
         compute_fe_gradient(dR_ptr, theta_ptr, R_ptr, L, param_index, work_ptr)
 
     @staticmethod
-    fn default_raw_param(param_index: Int, L: Int) -> Float32:
+    def default_raw_param(param_index: Int, L: Int) -> Float32:
         # First L*(L-1)/2 params are angles (sigmoid*pi), rest are diagonal (softplus)
         var n_angles = L * (L - 1) // 2
         if param_index < n_angles:
@@ -393,7 +393,7 @@ struct FEKernel(CategoricalKernel):
             return log(math_exp(Float32(0.3)) - Float32(1.0))
 
     @staticmethod
-    fn constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain(raw: Float32, param_index: Int, L: Int) -> Float32:
         var n_angles = L * (L - 1) // 2
         if param_index < n_angles:
             return _sigmoid(raw) * PI
@@ -401,7 +401,7 @@ struct FEKernel(CategoricalKernel):
             return _softplus(raw)
 
     @staticmethod
-    fn constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
+    def constrain_derivative(raw: Float32, param_index: Int, L: Int) -> Float32:
         var n_angles = L * (L - 1) // 2
         if param_index < n_angles:
             return _sigmoid_derivative(raw) * PI

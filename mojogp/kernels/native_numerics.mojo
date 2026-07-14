@@ -12,16 +12,16 @@ Functions:
 - tridiagonal_eigh_native(): QR algorithm with Wilkinson shifts for symmetric tridiagonal matrices
 """
 
-from memory import UnsafePointer
-from memory.unsafe_pointer import alloc
-from math import sqrt, log, copysign
-from builtin.math import abs, max
+from std.memory import UnsafePointer
+from std.memory.unsafe_pointer import alloc
+from std.math import sqrt, log, copysign
+from std.math import abs, max
 
 # =============================================================================
 # Cholesky Decomposition
 # =============================================================================
 
-fn cholesky_decompose(
+def cholesky_decompose(
     matrix: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     L_out: UnsafePointer[Float32, MutAnyOrigin]
@@ -59,7 +59,7 @@ fn cholesky_decompose(
 # LU Decomposition with Partial Pivoting
 # =============================================================================
 
-fn lu_decompose(
+def lu_decompose(
     matrix: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     LU_out: UnsafePointer[Float32, MutAnyOrigin],
@@ -121,7 +121,7 @@ fn lu_decompose(
 # Matrix Inversion
 # =============================================================================
 
-fn matrix_inv_native(
+def matrix_inv_native(
     matrix: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     result_out: UnsafePointer[Float32, MutAnyOrigin]
@@ -208,7 +208,7 @@ fn matrix_inv_native(
 # Log-Determinant
 # =============================================================================
 
-fn compute_slogdet_native(
+def compute_slogdet_native(
     matrix: UnsafePointer[Float32, MutAnyOrigin],
     n: Int
 ) raises -> Float32:
@@ -255,7 +255,7 @@ fn compute_slogdet_native(
 # Tridiagonal Eigendecomposition (QR Algorithm with Wilkinson Shifts)
 # =============================================================================
 
-fn pythag(a: Float32, b: Float32) -> Float32:
+def pythag(a: Float32, b: Float32) -> Float32:
     """Computes sqrt(a^2 + b^2) without destructive underflow or overflow."""
     var absa = abs(a)
     var absb = abs(b)
@@ -268,7 +268,7 @@ fn pythag(a: Float32, b: Float32) -> Float32:
     else:
         return 0.0
 
-fn tridiagonal_eigh_native(
+def tridiagonal_eigh_native(
     diag: UnsafePointer[Float32, MutAnyOrigin],
     offdiag: UnsafePointer[Float32, MutAnyOrigin],
     m: Int,
@@ -400,7 +400,7 @@ fn tridiagonal_eigh_native(
 # Batched SLQ Log-Determinant from Tridiagonals
 # =============================================================================
 
-fn compute_logdet_from_tridiag_batched_native(
+def compute_logdet_from_tridiag_batched_native(
     tridiag_diag_batch: List[List[Float32]],
     tridiag_offdiag_batch: List[List[Float32]],
     m: Int,
@@ -535,14 +535,14 @@ fn compute_logdet_from_tridiag_batched_native(
 # =============================================================================
 
 
-fn abs_f64(x: Float64) -> Float64:
+def abs_f64(x: Float64) -> Float64:
     """Absolute value for Float64."""
     if x < 0:
         return -x
     return x
 
 
-fn copysign_f64(magnitude: Float64, sign_val: Float64) -> Float64:
+def copysign_f64(magnitude: Float64, sign_val: Float64) -> Float64:
     """Return magnitude with sign of sign_val."""
     var abs_mag = abs_f64(magnitude)
     if sign_val >= 0:
@@ -550,7 +550,7 @@ fn copysign_f64(magnitude: Float64, sign_val: Float64) -> Float64:
     return -abs_mag
 
 
-fn pythag_f64(a: Float64, b: Float64) -> Float64:
+def pythag_f64(a: Float64, b: Float64) -> Float64:
     """Compute sqrt(a^2 + b^2) without overflow/underflow.
     
     Uses the formula: |a| * sqrt(1 + (b/a)^2) when |a| > |b|
@@ -570,7 +570,7 @@ fn pythag_f64(a: Float64, b: Float64) -> Float64:
         return 0.0
 
 
-fn matrix_multiply_f64(
+def matrix_multiply_f64(
     A: UnsafePointer[Float64, MutAnyOrigin],  # [m x k] row-major
     B: UnsafePointer[Float64, MutAnyOrigin],  # [k x n] row-major
     m: Int, 
@@ -597,7 +597,7 @@ fn matrix_multiply_f64(
             C[i * n + j] = sum_val
 
 
-fn householder_tridiagonalize_f64(
+def householder_tridiagonalize_f64(
     A: UnsafePointer[Float64, MutAnyOrigin],      # Input symmetric [n x n], MODIFIED
     n: Int,
     Q: UnsafePointer[Float64, MutAnyOrigin],      # Output orthogonal [n x n]
@@ -721,7 +721,7 @@ fn householder_tridiagonalize_f64(
     e.free()
 
 
-fn tridiagonal_eigh_f64(
+def tridiagonal_eigh_f64(
     diag: UnsafePointer[Float64, MutAnyOrigin],
     offdiag: UnsafePointer[Float64, MutAnyOrigin],
     m: Int,
@@ -849,7 +849,7 @@ fn tridiagonal_eigh_f64(
     e.free()
 
 
-fn symmetric_eigh_native(
+def symmetric_eigh_native(
     A: UnsafePointer[Float64, MutAnyOrigin],  # Input symmetric [n x n], NOT modified
     n: Int,
     eigenvalues: UnsafePointer[Float64, MutAnyOrigin],   # Output [n]

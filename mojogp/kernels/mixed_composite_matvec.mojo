@@ -32,11 +32,11 @@ Templates provided:
 - composite_mixed_extract_diagonal: diag[i] = K_mixed(x_i, x_i)
 """
 
-from collections import InlineArray
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.sync import barrier
-from gpu.memory import external_memory
-from memory import UnsafePointer, AddressSpace
+from std.collections import InlineArray
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.sync import barrier
+from std.gpu.memory import external_memory
+from std.memory import UnsafePointer, AddressSpace
 
 from .composable_kernel import ComposableKernel
 
@@ -53,7 +53,7 @@ from .composable_kernel import ComposableKernel
 # Forward Matvec: out = (K_cont * K_cat + noise*I) @ v
 # =============================================================================
 
-fn composite_mixed_forward_matvec_8x[
+def composite_mixed_forward_matvec_8x[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -81,20 +81,20 @@ fn composite_mixed_forward_matvec_8x[
     8x unrolled inner loop for instruction-level parallelism.
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
-    var cat_row_offset = UInt(row) * UInt(num_cat_vars)
+    var row_offset = Int(row) * Int(DIM)
+    var cat_row_offset = Int(row) * Int(num_cat_vars)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -107,14 +107,14 @@ fn composite_mixed_forward_matvec_8x[
         # 8x unrolled main loop
         var j = 0
         while j + 7 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
-            var v4 = v_ptr[col_offset + UInt(j + 4)]
-            var v5 = v_ptr[col_offset + UInt(j + 5)]
-            var v6 = v_ptr[col_offset + UInt(j + 6)]
-            var v7 = v_ptr[col_offset + UInt(j + 7)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
+            var v4 = v_ptr[col_offset + Int(j + 4)]
+            var v5 = v_ptr[col_offset + Int(j + 5)]
+            var v6 = v_ptr[col_offset + Int(j + 6)]
+            var v7 = v_ptr[col_offset + Int(j + 7)]
             
             # Load x_j vectors
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
@@ -128,15 +128,15 @@ fn composite_mixed_forward_matvec_8x[
             
             @parameter
             for d in range(DIM):
-                var base = UInt(j) * UInt(DIM) + UInt(d)
+                var base = Int(j) * Int(DIM) + Int(d)
                 x_j0[d] = x_ptr[base]
-                x_j1[d] = x_ptr[base + UInt(DIM)]
-                x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                x_j3[d] = x_ptr[base + UInt(3 * DIM)]
-                x_j4[d] = x_ptr[base + UInt(4 * DIM)]
-                x_j5[d] = x_ptr[base + UInt(5 * DIM)]
-                x_j6[d] = x_ptr[base + UInt(6 * DIM)]
-                x_j7[d] = x_ptr[base + UInt(7 * DIM)]
+                x_j1[d] = x_ptr[base + Int(DIM)]
+                x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                x_j3[d] = x_ptr[base + Int(3 * DIM)]
+                x_j4[d] = x_ptr[base + Int(4 * DIM)]
+                x_j5[d] = x_ptr[base + Int(5 * DIM)]
+                x_j6[d] = x_ptr[base + Int(6 * DIM)]
+                x_j7[d] = x_ptr[base + Int(7 * DIM)]
             
             # Compute continuous kernel values
             var k0 = K.evaluate[DIM](x_row, x_j0, params_ptr)
@@ -153,19 +153,19 @@ fn composite_mixed_forward_matvec_8x[
             if IS_PRODUCT:
                 # Product mode: multiply categorical correlation into k_val
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
-                    var cat_base = UInt(v)
+                    var cat_base = Int(v)
                     
-                    var l_j0 = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                    var l_j1 = Int(c_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                    var l_j2 = Int(c_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                    var l_j3 = Int(c_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
-                    var l_j4 = Int(c_ptr[UInt(j + 4) * UInt(num_cat_vars) + cat_base])
-                    var l_j5 = Int(c_ptr[UInt(j + 5) * UInt(num_cat_vars) + cat_base])
-                    var l_j6 = Int(c_ptr[UInt(j + 6) * UInt(num_cat_vars) + cat_base])
-                    var l_j7 = Int(c_ptr[UInt(j + 7) * UInt(num_cat_vars) + cat_base])
+                    var l_j0 = Int(c_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                    var l_j1 = Int(c_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                    var l_j2 = Int(c_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                    var l_j3 = Int(c_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
+                    var l_j4 = Int(c_ptr[Int(j + 4) * Int(num_cat_vars) + cat_base])
+                    var l_j5 = Int(c_ptr[Int(j + 5) * Int(num_cat_vars) + cat_base])
+                    var l_j6 = Int(c_ptr[Int(j + 6) * Int(num_cat_vars) + cat_base])
+                    var l_j7 = Int(c_ptr[Int(j + 7) * Int(num_cat_vars) + cat_base])
                     
                     if l_i != l_j0:
                         k0 *= corr_flat_ptr[offset + l_i * L + l_j0]
@@ -194,19 +194,19 @@ fn composite_mixed_forward_matvec_8x[
                 var cat6 = Float32(1.0)
                 var cat7 = Float32(1.0)
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
-                    var cat_base = UInt(v)
+                    var cat_base = Int(v)
                     
-                    var l_j0 = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                    var l_j1 = Int(c_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                    var l_j2 = Int(c_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                    var l_j3 = Int(c_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
-                    var l_j4 = Int(c_ptr[UInt(j + 4) * UInt(num_cat_vars) + cat_base])
-                    var l_j5 = Int(c_ptr[UInt(j + 5) * UInt(num_cat_vars) + cat_base])
-                    var l_j6 = Int(c_ptr[UInt(j + 6) * UInt(num_cat_vars) + cat_base])
-                    var l_j7 = Int(c_ptr[UInt(j + 7) * UInt(num_cat_vars) + cat_base])
+                    var l_j0 = Int(c_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                    var l_j1 = Int(c_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                    var l_j2 = Int(c_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                    var l_j3 = Int(c_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
+                    var l_j4 = Int(c_ptr[Int(j + 4) * Int(num_cat_vars) + cat_base])
+                    var l_j5 = Int(c_ptr[Int(j + 5) * Int(num_cat_vars) + cat_base])
+                    var l_j6 = Int(c_ptr[Int(j + 6) * Int(num_cat_vars) + cat_base])
+                    var l_j7 = Int(c_ptr[Int(j + 7) * Int(num_cat_vars) + cat_base])
                     
                     if l_i != l_j0:
                         cat0 *= corr_flat_ptr[offset + l_i * L + l_j0]
@@ -249,7 +249,7 @@ fn composite_mixed_forward_matvec_8x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
             var k_val = K.evaluate[DIM](x_row, x_j, params_ptr)
             
@@ -257,8 +257,8 @@ fn composite_mixed_forward_matvec_8x[
             @parameter
             if IS_PRODUCT:
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                    var l_j = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                    var l_j = Int(c_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                     if l_i != l_j:
                         var offset = Int(corr_offsets_ptr[v])
                         var L = Int(corr_levels_ptr[v])
@@ -266,15 +266,15 @@ fn composite_mixed_forward_matvec_8x[
             else:
                 var k_cat = Float32(1.0)
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                    var l_j = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                    var l_j = Int(c_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                     if l_i != l_j:
                         var offset = Int(corr_offsets_ptr[v])
                         var L = Int(corr_levels_ptr[v])
                         k_cat *= corr_flat_ptr[offset + l_i * L + l_j]
                 k_val = k_val + k_cat
             
-            sum0 += k_val * v_ptr[col_offset + UInt(j)]
+            sum0 += k_val * v_ptr[col_offset + Int(j)]
             j += 1
         
         var total = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
@@ -292,7 +292,7 @@ fn composite_mixed_forward_matvec_8x[
 alias _MULTICOL_NCOLS = 11
 alias _MULTICOL_NCOLS_6 = 6
 
-fn composite_mixed_forward_matvec_multicol[
+def composite_mixed_forward_matvec_multicol[
     DIM: Int,
     NCOLS: Int,
     K: ComposableKernel,
@@ -330,15 +330,15 @@ fn composite_mixed_forward_matvec_multicol[
     ]()
 
     var valid = i < n
-    var cat_row_offset = UInt(i) * UInt(num_cat_vars)
+    var cat_row_offset = Int(i) * Int(num_cat_vars)
 
     # Cache x[i] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     if valid:
-        var row_offset = UInt(i) * UInt(DIM)
+        var row_offset = Int(i) * Int(DIM)
         @parameter
         for d in range(DIM):
-            x_row[d] = x_ptr[row_offset + UInt(d)]
+            x_row[d] = x_ptr[row_offset + Int(d)]
 
     var acc = InlineArray[Float32, NCOLS](fill=Float32(0.0))
 
@@ -350,10 +350,10 @@ fn composite_mixed_forward_matvec_multicol[
             var shared_base = tid * DIMY
             @parameter
             for d in range(DIM):
-                yj[shared_base + d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                yj[shared_base + d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             @parameter
             for c in range(NCOLS):
-                yj[shared_base + DIM + c] = v_ptr[UInt(c) * UInt(n) + UInt(j)]
+                yj[shared_base + DIM + c] = v_ptr[Int(c) * Int(n) + Int(j)]
         barrier()
 
         if valid:
@@ -375,8 +375,8 @@ fn composite_mixed_forward_matvec_multicol[
                 @parameter
                 if IS_PRODUCT:
                     for v in range(num_cat_vars):
-                        var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                        var l_j = Int(c_ptr[UInt(actual_j) * UInt(num_cat_vars) + UInt(v)])
+                        var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                        var l_j = Int(c_ptr[Int(actual_j) * Int(num_cat_vars) + Int(v)])
                         if l_i != l_j:
                             var offset = Int(corr_offsets_ptr[v])
                             var L = Int(corr_levels_ptr[v])
@@ -384,8 +384,8 @@ fn composite_mixed_forward_matvec_multicol[
                 else:
                     var k_cat = Float32(1.0)
                     for v in range(num_cat_vars):
-                        var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                        var l_j = Int(c_ptr[UInt(actual_j) * UInt(num_cat_vars) + UInt(v)])
+                        var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                        var l_j = Int(c_ptr[Int(actual_j) * Int(num_cat_vars) + Int(v)])
                         if l_i != l_j:
                             var offset = Int(corr_offsets_ptr[v])
                             var L = Int(corr_levels_ptr[v])
@@ -401,15 +401,15 @@ fn composite_mixed_forward_matvec_multicol[
     if valid:
         @parameter
         for c in range(NCOLS):
-            var col_off = UInt(c) * UInt(n)
-            out_ptr[col_off + UInt(i)] = acc[c] + noise * v_ptr[col_off + UInt(i)]
+            var col_off = Int(c) * Int(n)
+            out_ptr[col_off + Int(i)] = acc[c] + noise * v_ptr[col_off + Int(i)]
 
 
 # =============================================================================
 # Continuous Gradient Matvec: out = (dK_cont/dtheta_p * K_cat) @ v
 # =============================================================================
 
-fn composite_mixed_gradient_cont_matvec_4x[
+def composite_mixed_gradient_cont_matvec_4x[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -438,20 +438,20 @@ fn composite_mixed_gradient_cont_matvec_4x[
     4x unrolled. No noise term (gradient of noise is handled by BBMM).
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
-    var cat_row_offset = UInt(row) * UInt(num_cat_vars)
+    var row_offset = Int(row) * Int(DIM)
+    var cat_row_offset = Int(row) * Int(num_cat_vars)
     
     # Cache x[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -460,10 +460,10 @@ fn composite_mixed_gradient_cont_matvec_4x[
         # 4x unrolled main loop
         var j = 0
         while j + 3 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
             
             var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
             var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -472,11 +472,11 @@ fn composite_mixed_gradient_cont_matvec_4x[
             
             @parameter
             for d in range(DIM):
-                var base = UInt(j) * UInt(DIM) + UInt(d)
+                var base = Int(j) * Int(DIM) + Int(d)
                 x_j0[d] = x_ptr[base]
-                x_j1[d] = x_ptr[base + UInt(DIM)]
-                x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+                x_j1[d] = x_ptr[base + Int(DIM)]
+                x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                x_j3[d] = x_ptr[base + Int(3 * DIM)]
             
             # Compute continuous gradient values
             var dk0 = K.gradient[DIM](x_row, x_j0, params_ptr, param_index)
@@ -489,15 +489,15 @@ fn composite_mixed_gradient_cont_matvec_4x[
             @parameter
             if IS_PRODUCT:
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
-                    var cat_base = UInt(v)
+                    var cat_base = Int(v)
                     
-                    var l_j0 = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                    var l_j1 = Int(c_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                    var l_j2 = Int(c_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                    var l_j3 = Int(c_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
+                    var l_j0 = Int(c_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                    var l_j1 = Int(c_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                    var l_j2 = Int(c_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                    var l_j3 = Int(c_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
                     
                     if l_i != l_j0:
                         dk0 *= corr_flat_ptr[offset + l_i * L + l_j0]
@@ -521,22 +521,22 @@ fn composite_mixed_gradient_cont_matvec_4x[
             var x_j = InlineArray[Float32, DIM](uninitialized=True)
             @parameter
             for d in range(DIM):
-                x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
             
             var dk_val = K.gradient[DIM](x_row, x_j, params_ptr, param_index)
             
             @parameter
             if IS_PRODUCT:
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                    var l_j = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                    var l_j = Int(c_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                     if l_i != l_j:
                         var offset = Int(corr_offsets_ptr[v])
                         var L = Int(corr_levels_ptr[v])
                         dk_val *= corr_flat_ptr[offset + l_i * L + l_j]
             # else: sum mode - no categorical multiplication needed
             
-            sum0 += dk_val * v_ptr[col_offset + UInt(j)]
+            sum0 += dk_val * v_ptr[col_offset + Int(j)]
             j += 1
         
         out_ptr[col_offset + row] = sum0 + sum1 + sum2 + sum3
@@ -546,7 +546,7 @@ fn composite_mixed_gradient_cont_matvec_4x[
 # Categorical Gradient Matvec: out = (K_cont * dK_cat/dtheta) @ v
 # =============================================================================
 
-fn composite_mixed_gradient_cat_matvec_4x[
+def composite_mixed_gradient_cat_matvec_4x[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -577,21 +577,21 @@ fn composite_mixed_gradient_cat_matvec_4x[
     4x unrolled. No noise term.
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(n):
+    if row >= Int(n):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
-    var cat_row_offset = UInt(row) * UInt(num_cat_vars)
+    var row_offset = Int(row) * Int(DIM)
+    var cat_row_offset = Int(row) * Int(num_cat_vars)
     
     # Cache x[row] in registers (only needed in product mode, but load unconditionally
     # to keep the parameter list uniform - compiler will optimize out if unused)
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_ptr[row_offset + UInt(d)]
+        x_row[d] = x_ptr[row_offset + Int(d)]
     
     for col in range(num_cols):
-        var col_offset = UInt(col) * UInt(n)
+        var col_offset = Int(col) * Int(n)
         var sum0 = Float32(0.0)
         var sum1 = Float32(0.0)
         var sum2 = Float32(0.0)
@@ -600,10 +600,10 @@ fn composite_mixed_gradient_cat_matvec_4x[
         # 4x unrolled main loop
         var j = 0
         while j + 3 < n:
-            var v0 = v_ptr[col_offset + UInt(j)]
-            var v1 = v_ptr[col_offset + UInt(j + 1)]
-            var v2 = v_ptr[col_offset + UInt(j + 2)]
-            var v3 = v_ptr[col_offset + UInt(j + 3)]
+            var v0 = v_ptr[col_offset + Int(j)]
+            var v1 = v_ptr[col_offset + Int(j + 1)]
+            var v2 = v_ptr[col_offset + Int(j + 2)]
+            var v3 = v_ptr[col_offset + Int(j + 3)]
             
             @parameter
             if IS_PRODUCT:
@@ -615,11 +615,11 @@ fn composite_mixed_gradient_cat_matvec_4x[
                 
                 @parameter
                 for d in range(DIM):
-                    var base = UInt(j) * UInt(DIM) + UInt(d)
+                    var base = Int(j) * Int(DIM) + Int(d)
                     x_j0[d] = x_ptr[base]
-                    x_j1[d] = x_ptr[base + UInt(DIM)]
-                    x_j2[d] = x_ptr[base + UInt(2 * DIM)]
-                    x_j3[d] = x_ptr[base + UInt(3 * DIM)]
+                    x_j1[d] = x_ptr[base + Int(DIM)]
+                    x_j2[d] = x_ptr[base + Int(2 * DIM)]
+                    x_j3[d] = x_ptr[base + Int(3 * DIM)]
                 
                 # Compute continuous kernel values
                 var k0 = K.evaluate[DIM](x_row, x_j0, params_ptr)
@@ -629,15 +629,15 @@ fn composite_mixed_gradient_cat_matvec_4x[
                 
                 # Multiply by gradient correlation (always look up, including diagonal)
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
-                    var cat_base = UInt(v)
+                    var cat_base = Int(v)
                     
-                    var l_j0 = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                    var l_j1 = Int(c_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                    var l_j2 = Int(c_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                    var l_j3 = Int(c_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
+                    var l_j0 = Int(c_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                    var l_j1 = Int(c_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                    var l_j2 = Int(c_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                    var l_j3 = Int(c_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
                     
                     # Always look up (dR[l,l] = 0 for target var handles diagonal naturally)
                     k0 *= grad_corr_flat_ptr[offset + l_i * L + l_j0]
@@ -657,15 +657,15 @@ fn composite_mixed_gradient_cat_matvec_4x[
                 var k3 = Float32(1.0)
                 
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
-                    var cat_base = UInt(v)
+                    var cat_base = Int(v)
                     
-                    var l_j0 = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                    var l_j1 = Int(c_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                    var l_j2 = Int(c_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                    var l_j3 = Int(c_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
+                    var l_j0 = Int(c_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                    var l_j1 = Int(c_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                    var l_j2 = Int(c_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                    var l_j3 = Int(c_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
                     
                     k0 *= grad_corr_flat_ptr[offset + l_i * L + l_j0]
                     k1 *= grad_corr_flat_ptr[offset + l_i * L + l_j1]
@@ -686,29 +686,29 @@ fn composite_mixed_gradient_cat_matvec_4x[
                 var x_j = InlineArray[Float32, DIM](uninitialized=True)
                 @parameter
                 for d in range(DIM):
-                    x_j[d] = x_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+                    x_j[d] = x_ptr[Int(j) * Int(DIM) + Int(d)]
                 
                 var k_val = K.evaluate[DIM](x_row, x_j, params_ptr)
                 
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                    var l_j = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                    var l_j = Int(c_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
                     k_val *= grad_corr_flat_ptr[offset + l_i * L + l_j]
                 
-                sum0 += k_val * v_ptr[col_offset + UInt(j)]
+                sum0 += k_val * v_ptr[col_offset + Int(j)]
             else:
                 var k_val = Float32(1.0)
                 
                 for v in range(num_cat_vars):
-                    var l_i = Int(c_ptr[cat_row_offset + UInt(v)])
-                    var l_j = Int(c_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                    var l_i = Int(c_ptr[cat_row_offset + Int(v)])
+                    var l_j = Int(c_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
                     k_val *= grad_corr_flat_ptr[offset + l_i * L + l_j]
                 
-                sum0 += k_val * v_ptr[col_offset + UInt(j)]
+                sum0 += k_val * v_ptr[col_offset + Int(j)]
             j += 1
         
         out_ptr[col_offset + row] = sum0 + sum1 + sum2 + sum3
@@ -718,7 +718,7 @@ fn composite_mixed_gradient_cat_matvec_4x[
 # Materialize: K_mixed[i,j] = K.evaluate(x_i, x_j, params) * k_cat(c_i, c_j)
 # =============================================================================
 
-fn composite_mixed_materialize[
+def composite_mixed_materialize[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -745,7 +745,7 @@ fn composite_mixed_materialize[
     var i = block_idx.x * block_dim.x + thread_idx.x
     var j = block_idx.y * block_dim.y + thread_idx.y
     
-    if i >= UInt(n) or j >= UInt(n):
+    if i >= Int(n) or j >= Int(n):
         return
     
     # Load x_i and x_j
@@ -753,8 +753,8 @@ fn composite_mixed_materialize[
     var x_j = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_i[d] = x_ptr[i * UInt(DIM) + UInt(d)]
-        x_j[d] = x_ptr[j * UInt(DIM) + UInt(d)]
+        x_i[d] = x_ptr[i * Int(DIM) + Int(d)]
+        x_j[d] = x_ptr[j * Int(DIM) + Int(d)]
     
     # Continuous kernel
     var k_val = K.evaluate[DIM](x_i, x_j, params_ptr)
@@ -763,8 +763,8 @@ fn composite_mixed_materialize[
     @parameter
     if IS_PRODUCT:
         for v in range(num_cat_vars):
-            var l_i = Int(c_ptr[i * UInt(num_cat_vars) + UInt(v)])
-            var l_j = Int(c_ptr[j * UInt(num_cat_vars) + UInt(v)])
+            var l_i = Int(c_ptr[i * Int(num_cat_vars) + Int(v)])
+            var l_j = Int(c_ptr[j * Int(num_cat_vars) + Int(v)])
             if l_i != l_j:
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
@@ -772,22 +772,22 @@ fn composite_mixed_materialize[
     else:
         var k_cat = Float32(1.0)
         for v in range(num_cat_vars):
-            var l_i = Int(c_ptr[i * UInt(num_cat_vars) + UInt(v)])
-            var l_j = Int(c_ptr[j * UInt(num_cat_vars) + UInt(v)])
+            var l_i = Int(c_ptr[i * Int(num_cat_vars) + Int(v)])
+            var l_j = Int(c_ptr[j * Int(num_cat_vars) + Int(v)])
             if l_i != l_j:
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
                 k_cat *= corr_flat_ptr[offset + l_i * L + l_j]
         k_val = k_val + k_cat
     
-    K_ptr[i * UInt(n) + j] = k_val
+    K_ptr[i * Int(n) + j] = k_val
 
 
 # =============================================================================
 # Cross-Matvec: out = K(X_test, X_train) @ v (for prediction mean)
 # =============================================================================
 
-fn composite_mixed_cross_matvec_8x[
+def composite_mixed_cross_matvec_8x[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -814,17 +814,17 @@ fn composite_mixed_cross_matvec_8x[
     8x unrolled inner loop.
     """
     var row = block_idx.x * block_dim.x + thread_idx.x
-    if row >= UInt(m):
+    if row >= Int(m):
         return
     
-    var row_offset = UInt(row) * UInt(DIM)
-    var cat_row_offset = UInt(row) * UInt(num_cat_vars)
+    var row_offset = Int(row) * Int(DIM)
+    var cat_row_offset = Int(row) * Int(num_cat_vars)
     
     # Cache x_test[row] in registers
     var x_row = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_row[d] = x_test_ptr[row_offset + UInt(d)]
+        x_row[d] = x_test_ptr[row_offset + Int(d)]
     
     var sum0 = Float32(0.0)
     var sum1 = Float32(0.0)
@@ -838,14 +838,14 @@ fn composite_mixed_cross_matvec_8x[
     # 8x unrolled main loop
     var j = 0
     while j + 7 < n:
-        var v0 = v_ptr[UInt(j)]
-        var v1 = v_ptr[UInt(j + 1)]
-        var v2 = v_ptr[UInt(j + 2)]
-        var v3 = v_ptr[UInt(j + 3)]
-        var v4 = v_ptr[UInt(j + 4)]
-        var v5 = v_ptr[UInt(j + 5)]
-        var v6 = v_ptr[UInt(j + 6)]
-        var v7 = v_ptr[UInt(j + 7)]
+        var v0 = v_ptr[Int(j)]
+        var v1 = v_ptr[Int(j + 1)]
+        var v2 = v_ptr[Int(j + 2)]
+        var v3 = v_ptr[Int(j + 3)]
+        var v4 = v_ptr[Int(j + 4)]
+        var v5 = v_ptr[Int(j + 5)]
+        var v6 = v_ptr[Int(j + 6)]
+        var v7 = v_ptr[Int(j + 7)]
         
         var x_j0 = InlineArray[Float32, DIM](uninitialized=True)
         var x_j1 = InlineArray[Float32, DIM](uninitialized=True)
@@ -858,15 +858,15 @@ fn composite_mixed_cross_matvec_8x[
         
         @parameter
         for d in range(DIM):
-            var base = UInt(j) * UInt(DIM) + UInt(d)
+            var base = Int(j) * Int(DIM) + Int(d)
             x_j0[d] = x_train_ptr[base]
-            x_j1[d] = x_train_ptr[base + UInt(DIM)]
-            x_j2[d] = x_train_ptr[base + UInt(2 * DIM)]
-            x_j3[d] = x_train_ptr[base + UInt(3 * DIM)]
-            x_j4[d] = x_train_ptr[base + UInt(4 * DIM)]
-            x_j5[d] = x_train_ptr[base + UInt(5 * DIM)]
-            x_j6[d] = x_train_ptr[base + UInt(6 * DIM)]
-            x_j7[d] = x_train_ptr[base + UInt(7 * DIM)]
+            x_j1[d] = x_train_ptr[base + Int(DIM)]
+            x_j2[d] = x_train_ptr[base + Int(2 * DIM)]
+            x_j3[d] = x_train_ptr[base + Int(3 * DIM)]
+            x_j4[d] = x_train_ptr[base + Int(4 * DIM)]
+            x_j5[d] = x_train_ptr[base + Int(5 * DIM)]
+            x_j6[d] = x_train_ptr[base + Int(6 * DIM)]
+            x_j7[d] = x_train_ptr[base + Int(7 * DIM)]
         
         var k0 = K.evaluate[DIM](x_row, x_j0, params_ptr)
         var k1 = K.evaluate[DIM](x_row, x_j1, params_ptr)
@@ -882,19 +882,19 @@ fn composite_mixed_cross_matvec_8x[
         if IS_PRODUCT:
             # Product mode: multiply categorical correlation into k_val
             for v in range(num_cat_vars):
-                var l_i = Int(c_test_ptr[cat_row_offset + UInt(v)])
+                var l_i = Int(c_test_ptr[cat_row_offset + Int(v)])
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
-                var cat_base = UInt(v)
+                var cat_base = Int(v)
                 
-                var l_j0 = Int(c_train_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                var l_j1 = Int(c_train_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                var l_j2 = Int(c_train_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                var l_j3 = Int(c_train_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
-                var l_j4 = Int(c_train_ptr[UInt(j + 4) * UInt(num_cat_vars) + cat_base])
-                var l_j5 = Int(c_train_ptr[UInt(j + 5) * UInt(num_cat_vars) + cat_base])
-                var l_j6 = Int(c_train_ptr[UInt(j + 6) * UInt(num_cat_vars) + cat_base])
-                var l_j7 = Int(c_train_ptr[UInt(j + 7) * UInt(num_cat_vars) + cat_base])
+                var l_j0 = Int(c_train_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                var l_j1 = Int(c_train_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                var l_j2 = Int(c_train_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                var l_j3 = Int(c_train_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
+                var l_j4 = Int(c_train_ptr[Int(j + 4) * Int(num_cat_vars) + cat_base])
+                var l_j5 = Int(c_train_ptr[Int(j + 5) * Int(num_cat_vars) + cat_base])
+                var l_j6 = Int(c_train_ptr[Int(j + 6) * Int(num_cat_vars) + cat_base])
+                var l_j7 = Int(c_train_ptr[Int(j + 7) * Int(num_cat_vars) + cat_base])
                 
                 if l_i != l_j0:
                     k0 *= corr_flat_ptr[offset + l_i * L + l_j0]
@@ -923,19 +923,19 @@ fn composite_mixed_cross_matvec_8x[
             var cat6 = Float32(1.0)
             var cat7 = Float32(1.0)
             for v in range(num_cat_vars):
-                var l_i = Int(c_test_ptr[cat_row_offset + UInt(v)])
+                var l_i = Int(c_test_ptr[cat_row_offset + Int(v)])
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
-                var cat_base = UInt(v)
+                var cat_base = Int(v)
                 
-                var l_j0 = Int(c_train_ptr[UInt(j) * UInt(num_cat_vars) + cat_base])
-                var l_j1 = Int(c_train_ptr[UInt(j + 1) * UInt(num_cat_vars) + cat_base])
-                var l_j2 = Int(c_train_ptr[UInt(j + 2) * UInt(num_cat_vars) + cat_base])
-                var l_j3 = Int(c_train_ptr[UInt(j + 3) * UInt(num_cat_vars) + cat_base])
-                var l_j4 = Int(c_train_ptr[UInt(j + 4) * UInt(num_cat_vars) + cat_base])
-                var l_j5 = Int(c_train_ptr[UInt(j + 5) * UInt(num_cat_vars) + cat_base])
-                var l_j6 = Int(c_train_ptr[UInt(j + 6) * UInt(num_cat_vars) + cat_base])
-                var l_j7 = Int(c_train_ptr[UInt(j + 7) * UInt(num_cat_vars) + cat_base])
+                var l_j0 = Int(c_train_ptr[Int(j) * Int(num_cat_vars) + cat_base])
+                var l_j1 = Int(c_train_ptr[Int(j + 1) * Int(num_cat_vars) + cat_base])
+                var l_j2 = Int(c_train_ptr[Int(j + 2) * Int(num_cat_vars) + cat_base])
+                var l_j3 = Int(c_train_ptr[Int(j + 3) * Int(num_cat_vars) + cat_base])
+                var l_j4 = Int(c_train_ptr[Int(j + 4) * Int(num_cat_vars) + cat_base])
+                var l_j5 = Int(c_train_ptr[Int(j + 5) * Int(num_cat_vars) + cat_base])
+                var l_j6 = Int(c_train_ptr[Int(j + 6) * Int(num_cat_vars) + cat_base])
+                var l_j7 = Int(c_train_ptr[Int(j + 7) * Int(num_cat_vars) + cat_base])
                 
                 if l_i != l_j0:
                     cat0 *= corr_flat_ptr[offset + l_i * L + l_j0]
@@ -978,15 +978,15 @@ fn composite_mixed_cross_matvec_8x[
         var x_j = InlineArray[Float32, DIM](uninitialized=True)
         @parameter
         for d in range(DIM):
-            x_j[d] = x_train_ptr[UInt(j) * UInt(DIM) + UInt(d)]
+            x_j[d] = x_train_ptr[Int(j) * Int(DIM) + Int(d)]
         
         var k_val = K.evaluate[DIM](x_row, x_j, params_ptr)
         
         @parameter
         if IS_PRODUCT:
             for v in range(num_cat_vars):
-                var l_i = Int(c_test_ptr[cat_row_offset + UInt(v)])
-                var l_j = Int(c_train_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                var l_i = Int(c_test_ptr[cat_row_offset + Int(v)])
+                var l_j = Int(c_train_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                 if l_i != l_j:
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
@@ -994,15 +994,15 @@ fn composite_mixed_cross_matvec_8x[
         else:
             var k_cat = Float32(1.0)
             for v in range(num_cat_vars):
-                var l_i = Int(c_test_ptr[cat_row_offset + UInt(v)])
-                var l_j = Int(c_train_ptr[UInt(j) * UInt(num_cat_vars) + UInt(v)])
+                var l_i = Int(c_test_ptr[cat_row_offset + Int(v)])
+                var l_j = Int(c_train_ptr[Int(j) * Int(num_cat_vars) + Int(v)])
                 if l_i != l_j:
                     var offset = Int(corr_offsets_ptr[v])
                     var L = Int(corr_levels_ptr[v])
                     k_cat *= corr_flat_ptr[offset + l_i * L + l_j]
             k_val = k_val + k_cat
         
-        sum0 += k_val * v_ptr[UInt(j)]
+        sum0 += k_val * v_ptr[Int(j)]
         j += 1
     
     out_ptr[row] = sum0 + sum1 + sum2 + sum3 + sum4 + sum5 + sum6 + sum7
@@ -1012,7 +1012,7 @@ fn composite_mixed_cross_matvec_8x[
 # Cross-Covariance Fused: out[j,i] = K_mixed(x_train_j, x_test_i) for LOVE
 # =============================================================================
 
-fn composite_mixed_cross_covariance_fused[
+def composite_mixed_cross_covariance_fused[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -1043,7 +1043,7 @@ fn composite_mixed_cross_covariance_fused[
     var j_idx = block_idx.x * block_dim.x + thread_idx.x  # train index
     var i_idx = block_idx.y * block_dim.y + thread_idx.y  # test index
     
-    if j_idx >= UInt(n) or i_idx >= UInt(m):
+    if j_idx >= Int(n) or i_idx >= Int(m):
         return
     
     # Load x_train[j] and x_test[i]
@@ -1051,8 +1051,8 @@ fn composite_mixed_cross_covariance_fused[
     var x_test = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_train[d] = x_train_ptr[j_idx * UInt(DIM) + UInt(d)]
-        x_test[d] = x_test_ptr[i_idx * UInt(DIM) + UInt(d)]
+        x_train[d] = x_train_ptr[j_idx * Int(DIM) + Int(d)]
+        x_test[d] = x_test_ptr[i_idx * Int(DIM) + Int(d)]
     
     # Continuous kernel
     var k_val = K.evaluate[DIM](x_train, x_test, params_ptr)
@@ -1061,8 +1061,8 @@ fn composite_mixed_cross_covariance_fused[
     @parameter
     if IS_PRODUCT:
         for v in range(num_cat_vars):
-            var l_train = Int(c_train_ptr[j_idx * UInt(num_cat_vars) + UInt(v)])
-            var l_test = Int(c_test_ptr[i_idx * UInt(num_cat_vars) + UInt(v)])
+            var l_train = Int(c_train_ptr[j_idx * Int(num_cat_vars) + Int(v)])
+            var l_test = Int(c_test_ptr[i_idx * Int(num_cat_vars) + Int(v)])
             if l_train != l_test:
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
@@ -1070,8 +1070,8 @@ fn composite_mixed_cross_covariance_fused[
     else:
         var k_cat = Float32(1.0)
         for v in range(num_cat_vars):
-            var l_train = Int(c_train_ptr[j_idx * UInt(num_cat_vars) + UInt(v)])
-            var l_test = Int(c_test_ptr[i_idx * UInt(num_cat_vars) + UInt(v)])
+            var l_train = Int(c_train_ptr[j_idx * Int(num_cat_vars) + Int(v)])
+            var l_test = Int(c_test_ptr[i_idx * Int(num_cat_vars) + Int(v)])
             if l_train != l_test:
                 var offset = Int(corr_offsets_ptr[v])
                 var L = Int(corr_levels_ptr[v])
@@ -1079,14 +1079,14 @@ fn composite_mixed_cross_covariance_fused[
         k_val = k_val + k_cat
     
     # Column-major: out[j + i*n]
-    out_ptr[j_idx + i_idx * UInt(n)] = k_val
+    out_ptr[j_idx + i_idx * Int(n)] = k_val
 
 
 # =============================================================================
 # Extract Diagonal: diag[i] = K_mixed(x_i, x_i)
 # =============================================================================
 
-fn composite_mixed_extract_diagonal[
+def composite_mixed_extract_diagonal[
     DIM: Int,
     K: ComposableKernel,
     IS_PRODUCT: Bool,
@@ -1106,13 +1106,13 @@ fn composite_mixed_extract_diagonal[
         diag[i] = K.evaluate(x_i, x_i) + 1.0
     """
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i >= UInt(n):
+    if i >= Int(n):
         return
     
     var x_i = InlineArray[Float32, DIM](uninitialized=True)
     @parameter
     for d in range(DIM):
-        x_i[d] = x_ptr[i * UInt(DIM) + UInt(d)]
+        x_i[d] = x_ptr[i * Int(DIM) + Int(d)]
     
     @parameter
     if IS_PRODUCT:

@@ -3,7 +3,7 @@
 Provides result structs and Adam optimizer state structs used by training functions.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
 
 alias float_dtype = DType.float32
 
@@ -83,7 +83,7 @@ struct TrainingResult:
     var has_alpha: Bool
     var alpha: HostBuffer[float_dtype]
     
-    fn __init__(
+    def __init__(
         out self,
         lengthscale: Float32,
         noise: Float32,
@@ -157,7 +157,7 @@ struct TrainingResultARD:
     var has_alpha: Bool
     var alpha: HostBuffer[float_dtype]
     
-    fn __init__(
+    def __init__(
         out self,
         var lengthscales: HostBuffer[float_dtype],
         noise: Float32,
@@ -224,7 +224,7 @@ struct AdamState(ImplicitlyCopyable):
     var v_mean: Float32
     var t: Int
     
-    fn __init__(out self):
+    def __init__(out self):
         """Initialize all moments to zero."""
         self.m_ls = Float32(0.0)
         self.v_ls = Float32(0.0)
@@ -270,7 +270,7 @@ struct AdamStateARD(Movable):
     var t: Int
     var dim: Int
     
-    fn __init__(out self, dim: Int):
+    def __init__(out self, dim: Int):
         """Initialize all moments to zero."""
         self.dim = dim
         self.m_ls = List[Float32]()
@@ -290,22 +290,22 @@ struct AdamStateARD(Movable):
         self.v_mean = Float32(0.0)
         self.t = 0
     
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self.m_ls = other.m_ls^
-        self.v_ls = other.v_ls^
-        self.m_noise = other.m_noise
-        self.v_noise = other.v_noise
-        self.m_os = other.m_os
-        self.v_os = other.v_os
-        self.m_param1 = other.m_param1
-        self.v_param1 = other.v_param1
-        self.m_param2 = other.m_param2
-        self.v_param2 = other.v_param2
-        self.m_mean = other.m_mean
-        self.v_mean = other.v_mean
-        self.t = other.t
-        self.dim = other.dim
+        self.m_ls = move.m_ls^
+        self.v_ls = move.v_ls^
+        self.m_noise = move.m_noise
+        self.v_noise = move.v_noise
+        self.m_os = move.m_os
+        self.v_os = move.v_os
+        self.m_param1 = move.m_param1
+        self.v_param1 = move.v_param1
+        self.m_param2 = move.m_param2
+        self.v_param2 = move.v_param2
+        self.m_mean = move.m_mean
+        self.v_mean = move.v_mean
+        self.t = move.t
+        self.dim = move.dim
 
 
 # =============================================================================
@@ -335,7 +335,7 @@ struct AdamStateGeneric(Movable):
     var t: Int
     var num_params: Int  # N+1 (N kernel params + noise)
     
-    fn __init__(out self, num_kernel_params: Int):
+    def __init__(out self, num_kernel_params: Int):
         """Initialize all moments to zero.
         
         Args:
@@ -352,14 +352,14 @@ struct AdamStateGeneric(Movable):
         self.v_mean = Float32(0.0)
         self.t = 0
     
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self.m = other.m^
-        self.v = other.v^
-        self.m_mean = other.m_mean
-        self.v_mean = other.v_mean
-        self.t = other.t
-        self.num_params = other.num_params
+        self.m = move.m^
+        self.v = move.v^
+        self.m_mean = move.m_mean
+        self.v_mean = move.v_mean
+        self.t = move.t
+        self.num_params = move.num_params
 
 
 struct AdamUpdateResultGeneric(Movable):
@@ -372,14 +372,14 @@ struct AdamUpdateResultGeneric(Movable):
     var state: AdamStateGeneric
     var raw_params: List[Float32]  # [N+1] raw parameters
     
-    fn __init__(out self, var state: AdamStateGeneric, var raw_params: List[Float32]):
+    def __init__(out self, var state: AdamStateGeneric, var raw_params: List[Float32]):
         self.state = state^
         self.raw_params = raw_params^
     
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self.state = other.state^
-        self.raw_params = other.raw_params^
+        self.state = move.state^
+        self.raw_params = move.raw_params^
 
 
 # =============================================================================
@@ -424,7 +424,7 @@ struct TrainingResultGeneric(Movable):
     var precond_rebuild_steps: List[Int]  # Optimizer-step indices where a rebuild occurred
     var noise_function_params: List[Float32]  # [bias, weights...] raw learned noise-function params
 
-    fn __init__(out self, var final_params: List[Float32], noise: Float32,
+    def __init__(out self, var final_params: List[Float32], noise: Float32,
                 mean: Float32, final_nll: Float32, iterations: Int, converged: Bool,
                 var lanczos_root: HostBuffer[float_dtype], lanczos_rank: Int,
         n: Int, num_kernel_params: Int,
@@ -459,28 +459,28 @@ struct TrainingResultGeneric(Movable):
         self.precond_rebuild_steps = precond_rebuild_steps^
         self.noise_function_params = noise_function_params^
 
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self.final_params = other.final_params^
-        self.noise = other.noise
-        self.mean = other.mean
-        self.final_nll = other.final_nll
-        self.iterations = other.iterations
-        self.converged = other.converged
-        self.lanczos_root = other.lanczos_root^
-        self.lanczos_rank = other.lanczos_rank
-        self.n = other.n
-        self.num_kernel_params = other.num_kernel_params
-        self.alpha = other.alpha^
-        self.has_alpha = other.has_alpha
-        self.iter_times_ns = other.iter_times_ns^
-        self.nll_history = other.nll_history^
-        self.cg_iterations_history = other.cg_iterations_history^
-        self.precond_build_count = other.precond_build_count
-        self.precond_build_total_ns = other.precond_build_total_ns
-        self.precond_rank_history = other.precond_rank_history^
-        self.precond_rebuild_steps = other.precond_rebuild_steps^
-        self.noise_function_params = other.noise_function_params^
+        self.final_params = move.final_params^
+        self.noise = move.noise
+        self.mean = move.mean
+        self.final_nll = move.final_nll
+        self.iterations = move.iterations
+        self.converged = move.converged
+        self.lanczos_root = move.lanczos_root^
+        self.lanczos_rank = move.lanczos_rank
+        self.n = move.n
+        self.num_kernel_params = move.num_kernel_params
+        self.alpha = move.alpha^
+        self.has_alpha = move.has_alpha
+        self.iter_times_ns = move.iter_times_ns^
+        self.nll_history = move.nll_history^
+        self.cg_iterations_history = move.cg_iterations_history^
+        self.precond_build_count = move.precond_build_count
+        self.precond_build_total_ns = move.precond_build_total_ns
+        self.precond_rank_history = move.precond_rank_history^
+        self.precond_rebuild_steps = move.precond_rebuild_steps^
+        self.noise_function_params = move.noise_function_params^
 
 
 
@@ -508,7 +508,7 @@ struct AdamUpdateResult(Copyable):
     var raw_param1: Float32
     var raw_param2: Float32
     
-    fn __init__(out self, state: AdamState, raw_ls: Float32, raw_noise: Float32, raw_os: Float32, raw_param1: Float32 = Float32(0.0), raw_param2: Float32 = Float32(0.0)):
+    def __init__(out self, state: AdamState, raw_ls: Float32, raw_noise: Float32, raw_os: Float32, raw_param1: Float32 = Float32(0.0), raw_param2: Float32 = Float32(0.0)):
         self.state = state
         self.raw_ls = raw_ls
         self.raw_noise = raw_noise
@@ -524,15 +524,15 @@ struct AdamUpdateResultARD(Movable):
     var raw_noise: Float32
     var raw_os: Float32
     
-    fn __init__(out self, var state: AdamStateARD, var raw_lengthscales: List[Float32], raw_noise: Float32, raw_os: Float32):
+    def __init__(out self, var state: AdamStateARD, var raw_lengthscales: List[Float32], raw_noise: Float32, raw_os: Float32):
         self.state = state^
         self.raw_lengthscales = raw_lengthscales^
         self.raw_noise = raw_noise
         self.raw_os = raw_os
     
-    fn __moveinit__(out self, deinit other: Self):
+    def __init__(out self, *, deinit move: Self):
         """Move constructor."""
-        self.state = other.state^
-        self.raw_lengthscales = other.raw_lengthscales^
-        self.raw_noise = other.raw_noise
-        self.raw_os = other.raw_os
+        self.state = move.state^
+        self.raw_lengthscales = move.raw_lengthscales^
+        self.raw_noise = move.raw_noise
+        self.raw_os = move.raw_os

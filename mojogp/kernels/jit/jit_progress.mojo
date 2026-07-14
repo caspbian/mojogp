@@ -1,9 +1,9 @@
 """Progress callback helpers for JIT engine routes."""
 
-from python import Python, PythonObject
+from std.python import Python, PythonObject
 
 
-fn progress_interval_should_emit(
+def progress_interval_should_emit(
     iteration: Int,
     max_iterations: Int,
     progress_interval: Int,
@@ -19,7 +19,7 @@ fn progress_interval_should_emit(
     return current % interval == 0
 
 
-fn emit_progress_event(
+def emit_progress_event(
     callback: PythonObject,
     operation: String,
     model: String,

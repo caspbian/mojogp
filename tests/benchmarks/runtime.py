@@ -9,8 +9,10 @@ from .preflight import (
     ContainerMetadata,
     GitMetadata,
     ProfilingMetadata,
+    ToolchainPackageMetadata,
     BenchmarkPreflightError,
     get_container_metadata,
+    get_toolchain_package_metadata,
     new_session_id,
     require_benchmark_preflight,
     utc_now_iso,
@@ -25,6 +27,7 @@ class BenchmarkRuntimeContext:
     git: GitMetadata
     container: ContainerMetadata
     profiling: ProfilingMetadata
+    toolchain: ToolchainPackageMetadata
     started_at: str
 
 
@@ -38,6 +41,7 @@ def get_or_create_default_context() -> BenchmarkRuntimeContext:
 
     git, profiling = require_benchmark_preflight()
     container = get_container_metadata()
+    toolchain = get_toolchain_package_metadata(container.gpu_target)
     store = BenchmarkSessionStore()
     started_at = utc_now_iso()
     session_id = new_session_id()
@@ -63,6 +67,12 @@ def get_or_create_default_context() -> BenchmarkRuntimeContext:
             gpu_driver_version=container.gpu_driver_version,
             cuda_version=container.cuda_version,
             gpu_target=container.gpu_target,
+            mojogp_version=toolchain.mojogp_version,
+            mojo_package_version=toolchain.mojo_package_version,
+            mojo_cli_version=toolchain.mojo_cli_version,
+            max_package_version=toolchain.max_package_version,
+            accelerator_package_name=toolchain.accelerator_package_name,
+            accelerator_package_version=toolchain.accelerator_package_version,
         )
     )
     _DEFAULT_CONTEXT = BenchmarkRuntimeContext(
@@ -71,6 +81,7 @@ def get_or_create_default_context() -> BenchmarkRuntimeContext:
         git=git,
         container=container,
         profiling=profiling,
+        toolchain=toolchain,
         started_at=started_at,
     )
     return _DEFAULT_CONTEXT
@@ -107,6 +118,12 @@ def finalize_default_context() -> None:
             gpu_driver_version=_DEFAULT_CONTEXT.container.gpu_driver_version,
             cuda_version=_DEFAULT_CONTEXT.container.cuda_version,
             gpu_target=_DEFAULT_CONTEXT.container.gpu_target,
+            mojogp_version=_DEFAULT_CONTEXT.toolchain.mojogp_version,
+            mojo_package_version=_DEFAULT_CONTEXT.toolchain.mojo_package_version,
+            mojo_cli_version=_DEFAULT_CONTEXT.toolchain.mojo_cli_version,
+            max_package_version=_DEFAULT_CONTEXT.toolchain.max_package_version,
+            accelerator_package_name=_DEFAULT_CONTEXT.toolchain.accelerator_package_name,
+            accelerator_package_version=_DEFAULT_CONTEXT.toolchain.accelerator_package_version,
         )
     )
     _DEFAULT_CONTEXT.session_store.export_session_json(_DEFAULT_CONTEXT.session_id)

@@ -134,11 +134,16 @@ def _prepend_pythonpath(existing: str | None, entry: str) -> str:
 
 
 def _fallback_engine_path() -> str | None:
+    from mojogp.loader import required_engine_filenames
+
+    def has_complete_engine_set(root: Path) -> bool:
+        return all((root / filename).exists() for filename in required_engine_filenames())
+
     worktree_engine = PROJECT_ROOT / "mojogp_jit_engine.so"
-    if worktree_engine.exists():
+    if worktree_engine.exists() and has_complete_engine_set(PROJECT_ROOT):
         return None
     candidate = MAIN_WORKSPACE_ROOT / "mojogp_jit_engine.so"
-    if candidate.exists():
+    if candidate.exists() and has_complete_engine_set(MAIN_WORKSPACE_ROOT):
         return str(candidate)
     return None
 

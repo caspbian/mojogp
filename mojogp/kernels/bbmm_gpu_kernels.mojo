@@ -14,13 +14,13 @@ Kernels:
 - scale_columns_by_norms: Host wrapper for kernel_scale_columns_by_norms
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from gpu.primitives.warp import sum as warp_sum
-from gpu.sync import barrier
-from gpu.memory import AddressSpace
-from gpu.globals import WARP_SIZE
-from memory import UnsafePointer, stack_allocation
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.gpu.primitives.warp import sum as warp_sum
+from std.gpu.sync import barrier
+from std.gpu.memory import AddressSpace
+from std.gpu.globals import WARP_SIZE
+from std.memory import UnsafePointer, stack_allocation
 
 alias float_dtype = DType.float32
 
@@ -29,7 +29,7 @@ alias float_dtype = DType.float32
 # Fused Gradient Dot Product Kernels
 # =============================================================================
 
-fn kernel_dot_single_vs_strided(
+def kernel_dot_single_vs_strided(
     a_ptr: UnsafePointer[Float32, MutAnyOrigin],
     b_ptr: UnsafePointer[Float32, MutAnyOrigin],
     result_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -54,20 +54,20 @@ fn kernel_dot_single_vs_strided(
     var warp_id = tid // WARP_SIZE      # 0-7
     var lane = tid % WARP_SIZE          # 0-31
     
-    if p >= UInt(num_params):
+    if p >= Int(num_params):
         return
     
     # Shared memory for per-warp partial sums
     alias NUM_WARPS = 8
     var warp_sums = stack_allocation[NUM_WARPS, Float32, address_space = AddressSpace.SHARED]()
     
-    var b_offset = UInt(p) * UInt(n)
+    var b_offset = Int(p) * Int(n)
     
     # Each thread accumulates partial sum (stride by block size)
     var sum_val = Float32(0.0)
     var idx = tid
     while idx < n:
-        sum_val += a_ptr[UInt(idx)] * b_ptr[b_offset + UInt(idx)]
+        sum_val += a_ptr[Int(idx)] * b_ptr[b_offset + Int(idx)]
         idx += num_threads
     
     # Intra-warp reduction
@@ -89,7 +89,7 @@ fn kernel_dot_single_vs_strided(
             result_ptr[p] = final_val
 
 
-fn kernel_dot_batched_vs_strided(
+def kernel_dot_batched_vs_strided(
     a_ptr: UnsafePointer[Float32, MutAnyOrigin],
     b_ptr: UnsafePointer[Float32, MutAnyOrigin],
     result_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -116,7 +116,7 @@ fn kernel_dot_batched_vs_strided(
     var warp_id = tid // WARP_SIZE      # 0-7
     var lane = tid % WARP_SIZE          # 0-31
     
-    if idx >= UInt(num_params * num_cols):
+    if idx >= Int(num_params * num_cols):
         return
     
     # Shared memory for per-warp partial sums
@@ -126,14 +126,14 @@ fn kernel_dot_batched_vs_strided(
     var p = Int(idx) // num_cols
     var col = Int(idx) % num_cols
     
-    var a_offset = UInt(col) * UInt(n)
-    var b_offset = UInt(p) * UInt(n * num_cols) + UInt(col) * UInt(n)
+    var a_offset = Int(col) * Int(n)
+    var b_offset = Int(p) * Int(n * num_cols) + Int(col) * Int(n)
     
     # Each thread accumulates partial sum (stride by block size)
     var sum_val = Float32(0.0)
     var i = tid
     while i < n:
-        sum_val += a_ptr[a_offset + UInt(i)] * b_ptr[b_offset + UInt(i)]
+        sum_val += a_ptr[a_offset + Int(i)] * b_ptr[b_offset + Int(i)]
         i += num_threads
     
     # Intra-warp reduction
@@ -159,7 +159,7 @@ fn kernel_dot_batched_vs_strided(
 # Helper Kernels for GPU-Optimized BBMM
 # =============================================================================
 
-fn kernel_copy_column(
+def kernel_copy_column(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -170,13 +170,13 @@ fn kernel_copy_column(
     dst[:, dest_col] = src[:]
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n):
+    if idx >= Int(n):
         return
     
-    dst_ptr[UInt(dest_col) * UInt(n) + idx] = src_ptr[idx]
+    dst_ptr[Int(dest_col) * Int(n) + idx] = src_ptr[idx]
 
 
-fn kernel_copy_columns(
+def kernel_copy_columns(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -189,7 +189,7 @@ fn kernel_copy_columns(
     Both are column-major.
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n * num_cols):
+    if idx >= Int(n * num_cols):
         return
     
     var col = Int(idx) // n
@@ -201,7 +201,7 @@ fn kernel_copy_columns(
     dst_ptr[dst_idx] = src_ptr[src_idx]
 
 
-fn kernel_extract_columns_range(
+def kernel_extract_columns_range(
     dst_ptr: UnsafePointer[Float32, MutAnyOrigin],
     src_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -214,7 +214,7 @@ fn kernel_extract_columns_range(
     Both are column-major.
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n * num_cols):
+    if idx >= Int(n * num_cols):
         return
     
     var col = Int(idx) // n
@@ -226,7 +226,7 @@ fn kernel_extract_columns_range(
     dst_ptr[dst_idx] = src_ptr[src_idx]
 
 
-fn kernel_scale_columns_by_norms(
+def kernel_scale_columns_by_norms(
     data_ptr: UnsafePointer[Float32, MutAnyOrigin],
     norms_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
@@ -244,7 +244,7 @@ fn kernel_scale_columns_by_norms(
         num_cols: Number of columns
     """
     var idx = block_idx.x * block_dim.x + thread_idx.x
-    if idx >= UInt(n * num_cols):
+    if idx >= Int(n * num_cols):
         return
     
     var col = Int(idx) // n
@@ -253,7 +253,7 @@ fn kernel_scale_columns_by_norms(
     data_ptr[idx] = data_ptr[idx] * norm
 
 
-fn scale_columns_by_norms(
+def scale_columns_by_norms(
     ctx: DeviceContext,
     matrix: DeviceBuffer[float_dtype],
     norms: DeviceBuffer[float_dtype],
@@ -285,7 +285,7 @@ fn scale_columns_by_norms(
 # Batched Dot Product Matrix Kernel (for Multi-Output B Gradients)
 # =============================================================================
 
-fn kernel_dot_matrix(
+def kernel_dot_matrix(
     a_ptr: UnsafePointer[Float32, MutAnyOrigin],
     b_ptr: UnsafePointer[Float32, MutAnyOrigin],
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -318,7 +318,7 @@ fn kernel_dot_matrix(
     var warp_id = tid // WARP_SIZE      # 0-7
     var lane = tid % WARP_SIZE          # 0-31
 
-    if pair_idx >= UInt(T1 * T2):
+    if pair_idx >= Int(T1 * T2):
         return
 
     alias NUM_WARPS = 8
@@ -327,14 +327,14 @@ fn kernel_dot_matrix(
     var s = Int(pair_idx) // T2
     var t = Int(pair_idx) % T2
 
-    var a_offset = UInt(s) * UInt(n)
-    var b_offset = UInt(t) * UInt(n)
+    var a_offset = Int(s) * Int(n)
+    var b_offset = Int(t) * Int(n)
 
     # Each thread accumulates partial sum (stride by block size)
     var sum_val = Float32(0.0)
     var i = tid
     while i < n:
-        sum_val += a_ptr[a_offset + UInt(i)] * b_ptr[b_offset + UInt(i)]
+        sum_val += a_ptr[a_offset + Int(i)] * b_ptr[b_offset + Int(i)]
         i += num_threads
 
     # Intra-warp reduction

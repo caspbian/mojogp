@@ -4,12 +4,12 @@ Extracted from kronecker_direct_provider.mojo for reuse by
 FusedKroneckerProvider and other multi-output paths.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
 
 
-fn kernel_reshuffle_to_flat(
+def kernel_reshuffle_to_flat(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],   # [n * T * num_cols]
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],     # [nT * num_cols] Kronecker layout
     n: Int, T: Int, num_cols: Int,
@@ -32,7 +32,7 @@ fn kernel_reshuffle_to_flat(
     out_ptr[idx] = v_ptr[col * n * T + task * n + i]
 
 
-fn kernel_kronecker_combine_batched(
+def kernel_kronecker_combine_batched(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n * T * num_cols] flat layout
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],      # [nT * num_cols] Kronecker layout
@@ -77,7 +77,7 @@ fn kernel_kronecker_combine_batched(
         out_ptr[v_idx] = val
 
 
-fn kernel_kronecker_combine_batched_vector_noise(
+def kernel_kronecker_combine_batched_vector_noise(
     out_ptr: UnsafePointer[Float32, MutAnyOrigin],
     kx_v_ptr: UnsafePointer[Float32, MutAnyOrigin],  # [n * T * num_cols]
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],      # [nT * num_cols]

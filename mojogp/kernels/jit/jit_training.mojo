@@ -11,12 +11,12 @@ Only change: trait constraint GradientProvider -> JITGradientProvider
 See AGENTS.md "JIT Path Isolation Policy" for why this is a copy, not a modification.
 """
 
-from gpu.host import DeviceContext, DeviceBuffer, HostBuffer
-from gpu.id import block_dim, block_idx, thread_idx
-from memory import UnsafePointer
-from math import sqrt, log
-from time import perf_counter_ns
-from python import PythonObject
+from std.gpu.host import DeviceContext, DeviceBuffer, HostBuffer
+from std.gpu import block_dim, block_idx, thread_idx
+from std.memory import UnsafePointer
+from std.math import sqrt, log
+from std.time import perf_counter_ns
+from std.python import PythonObject
 
 from kernels.gradient_provider import GradientProvider, ForwardProvider
 from kernels.combined_inv_quad_logdet import bbmm_with_precond, CGBufferPool
@@ -30,26 +30,26 @@ from kernels.training_utils import (
     pow_float32,
 )
 from kernels.utils import softplus, inv_softplus, softplus_derivative
-from kernels.cg_solver import kernel_subtract_scalar, kernel_fill_constant
+from kernels.cg_solver import kernel_subtract_scalar, kernel_fill_constant, kernel_sum_reduce
 from kernels.constants import float_dtype
 from kernels.training_utils import _warmup_gpu_kernels
-from gpu.profiler import ProfileBlock
+from kernels.profiler_compat import ProfileBlock
 from kernels.constants import PROFILING
 from kernels.jit.jit_progress import emit_progress_event, progress_interval_should_emit
 
 
-fn kernel_update_learned_noise_vector(
+def kernel_update_learned_noise_vector(
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     raw_noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     n: Int,
     noise_floor: Float32,
 ):
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         noise_ptr[i] = softplus(raw_noise_ptr[i]) + noise_floor
 
 
-fn kernel_update_learned_group_noise_vector(
+def kernel_update_learned_group_noise_vector(
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     raw_group_noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     group_ids_ptr: UnsafePointer[Int32, MutAnyOrigin],
@@ -58,13 +58,13 @@ fn kernel_update_learned_group_noise_vector(
     noise_floor: Float32,
 ):
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         var g = Int(group_ids_ptr[i])
         if g >= 0 and g < num_groups:
             noise_ptr[i] = softplus(raw_group_noise_ptr[g]) + noise_floor
 
 
-fn kernel_update_learned_linear_noise_vector(
+def kernel_update_learned_linear_noise_vector(
     noise_ptr: UnsafePointer[Float32, MutAnyOrigin],
     x_ptr: UnsafePointer[Float32, MutAnyOrigin],
     raw_noise_fn_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -73,14 +73,14 @@ fn kernel_update_learned_linear_noise_vector(
     noise_floor: Float32,
 ):
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         var raw_i = raw_noise_fn_ptr[0]
         for j in range(dim):
-            raw_i += raw_noise_fn_ptr[j + 1] * x_ptr[i * UInt(dim) + UInt(j)]
+            raw_i += raw_noise_fn_ptr[j + 1] * x_ptr[i * Int(dim) + Int(j)]
         noise_ptr[i] = softplus(raw_i) + noise_floor
 
 
-fn kernel_compute_learned_noise_gradient(
+def kernel_compute_learned_noise_gradient(
     grad_raw_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     probe_solutions_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -93,10 +93,10 @@ fn kernel_compute_learned_noise_gradient(
     regularization_target: Float32,
 ):
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         var trace_est = Float32(0.0)
         for j in range(num_probes):
-            var idx = UInt(j) * UInt(n) + i
+            var idx = Int(j) * Int(n) + i
             trace_est += probe_solutions_ptr[idx] * right_factors_ptr[idx]
         trace_est = trace_est / Float32(num_probes)
         var alpha_i = alpha_ptr[i]
@@ -111,7 +111,7 @@ fn kernel_compute_learned_noise_gradient(
         grad_raw_ptr[i] = grad_noise * softplus_derivative(raw_i)
 
 
-fn kernel_compute_learned_group_noise_gradient(
+def kernel_compute_learned_group_noise_gradient(
     grad_group_raw_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     probe_solutions_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -132,7 +132,7 @@ fn kernel_compute_learned_group_noise_gradient(
             if Int(group_ids_ptr[i]) == g:
                 var trace_est = Float32(0.0)
                 for j in range(num_probes):
-                    var idx = UInt(j) * UInt(n) + UInt(i)
+                    var idx = Int(j) * Int(n) + Int(i)
                     trace_est += probe_solutions_ptr[idx] * right_factors_ptr[idx]
                 trace_est = trace_est / Float32(num_probes)
                 var alpha_i = alpha_ptr[i]
@@ -147,7 +147,7 @@ fn kernel_compute_learned_group_noise_gradient(
         grad_group_raw_ptr[g] = grad_noise_sum * softplus_derivative(raw_g)
 
 
-fn kernel_compute_learned_linear_noise_gradient(
+def kernel_compute_learned_linear_noise_gradient(
     grad_noise_fn_ptr: UnsafePointer[Float32, MutAnyOrigin],
     alpha_ptr: UnsafePointer[Float32, MutAnyOrigin],
     probe_solutions_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -169,10 +169,10 @@ fn kernel_compute_learned_linear_noise_gradient(
     for i in range(n):
         var raw_i = raw_noise_fn_ptr[0]
         for j in range(dim):
-            raw_i += raw_noise_fn_ptr[j + 1] * x_ptr[UInt(i) * UInt(dim) + UInt(j)]
+            raw_i += raw_noise_fn_ptr[j + 1] * x_ptr[Int(i) * Int(dim) + Int(j)]
         var trace_est = Float32(0.0)
         for probe in range(num_probes):
-            var idx = UInt(probe) * UInt(n) + UInt(i)
+            var idx = Int(probe) * Int(n) + Int(i)
             trace_est += probe_solutions_ptr[idx] * right_factors_ptr[idx]
         trace_est = trace_est / Float32(num_probes)
         var alpha_i = alpha_ptr[i]
@@ -187,7 +187,7 @@ fn kernel_compute_learned_linear_noise_gradient(
         if p == 0:
             grad_sum += grad_raw
         else:
-            grad_sum += grad_raw * x_ptr[UInt(i) * UInt(dim) + UInt(p - 1)]
+            grad_sum += grad_raw * x_ptr[Int(i) * Int(dim) + Int(p - 1)]
     if regularization > Float32(0.0) and p > 0:
         var denom = Float32(dim)
         if denom < Float32(1.0):
@@ -196,7 +196,7 @@ fn kernel_compute_learned_linear_noise_gradient(
     grad_noise_fn_ptr[p] = grad_sum
 
 
-fn kernel_adam_update_vector(
+def kernel_adam_update_vector(
     raw_ptr: UnsafePointer[Float32, MutAnyOrigin],
     m_ptr: UnsafePointer[Float32, MutAnyOrigin],
     v_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -210,7 +210,7 @@ fn kernel_adam_update_vector(
     eps: Float32,
 ):
     var i = block_idx.x * block_dim.x + thread_idx.x
-    if i < UInt(n):
+    if i < Int(n):
         var g = grad_ptr[i]
         if g != g or g > Float32(1e6) or g < Float32(-1e6):
             g = Float32(0.0)
@@ -239,7 +239,7 @@ trait JITGradientProvider(GradientProvider):
     - update_noise: update noise variance
     """
     
-    fn update_params(
+    def update_params(
         mut self,
         params_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) raises:
@@ -250,7 +250,7 @@ trait JITGradientProvider(GradientProvider):
         """
         ...
     
-    fn update_noise(mut self, noise: Float32):
+    def update_noise(mut self, noise: Float32):
         """Update noise variance.
         
         Args:
@@ -258,11 +258,11 @@ trait JITGradientProvider(GradientProvider):
         """
         ...
 
-    fn get_noise_mode(self) -> Int:
+    def get_noise_mode(self) -> Int:
         """Return 0 for scalar noise, 1 for fixed vector noise."""
         ...
 
-    fn get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
+    def get_noise_vector_ptr(self) -> UnsafePointer[Float32, MutAnyOrigin]:
         """Return fixed vector noise pointer when get_noise_mode() == 1."""
         ...
 
@@ -271,7 +271,7 @@ trait JITGradientProvider(GradientProvider):
 # JIT training function (copy of training.mojo:train_with_provider)
 # =============================================================================
 
-fn train_jit_with_provider[P: JITGradientProvider](
+def train_jit_with_provider[P: JITGradientProvider](
     mut provider: P,
     ctx: DeviceContext,
     y_host_ptr: UnsafePointer[Float32, MutAnyOrigin],
@@ -298,7 +298,7 @@ fn train_jit_with_provider[P: JITGradientProvider](
     learn_noise: Bool = True,
     noise_floor: Float32 = 1e-6,
     noise_regularization: Float32 = 0.01,
-    noise_group_ids_ptr: UnsafePointer[Int32, MutAnyOrigin] = UnsafePointer[Int32, MutAnyOrigin](),
+    noise_group_ids_ptr: UnsafePointer[Int32, MutAnyOrigin] = UnsafePointer[Int32, MutAnyOrigin].unsafe_dangling(),
     num_noise_groups: Int = 0,
     noise_function_dim: Int = 0,
     progress_callback: PythonObject = None,
@@ -403,11 +403,11 @@ fn train_jit_with_provider[P: JITGradientProvider](
                 best_noise_v_host[i] = Float32(0.0)
         ctx.enqueue_copy(dst_buf=raw_noise_device, src_buf=raw_noise_init_host)
         ctx.enqueue_function[kernel_fill_constant](
-            noise_m_device.unsafe_ptr(), Float32(0.0), noise_state_size,
+            noise_m_device.unsafe_ptr(), noise_state_size, Float32(0.0),
             grid_dim=((noise_state_size + 255) // 256,), block_dim=(256,)
         )
         ctx.enqueue_function[kernel_fill_constant](
-            noise_v_device.unsafe_ptr(), Float32(0.0), noise_state_size,
+            noise_v_device.unsafe_ptr(), noise_state_size, Float32(0.0),
             grid_dim=((noise_state_size + 255) // 256,), block_dim=(256,)
         )
         if learned_noise_mode:
@@ -821,7 +821,6 @@ fn train_jit_with_provider[P: JITGradientProvider](
         
         # ConstantMean: Compute mean gradient via GPU reduction
         with ProfileBlock[PROFILING]("JIT_iter_mean_update"):
-            from kernels.cg_solver import kernel_sum_reduce
             var mean_sum_dev = ctx.enqueue_create_buffer[DType.float32](1)
             var mean_sum_host = ctx.enqueue_create_host_buffer[DType.float32](1)
             ctx.enqueue_function[kernel_sum_reduce](

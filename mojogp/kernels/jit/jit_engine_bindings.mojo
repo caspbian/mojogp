@@ -17,11 +17,11 @@ Usage from Python:
     result = engine.train(provider_info, y, max_iterations=100, ...)
 """
 
-from python import PythonObject, Python
-from python.bindings import PythonModuleBuilder
-from gpu.host import DeviceContext, DeviceBuffer
-from os import abort
-from time import perf_counter_ns
+from std.python import PythonObject, Python
+from std.python.bindings import PythonModuleBuilder
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.os import abort
+from std.time import perf_counter_ns
 
 from kernels.jit.jit_training import train_jit_with_provider
 from kernels.jit.erased_provider import (
@@ -38,36 +38,19 @@ from kernels.jit.jit_prediction import (
     compute_alpha_jit,
     predict_from_alpha_jit,
     predict_jit,
+    PREDICT_MEAN_ONLY,
     PREDICT_LOVE,
+    PREDICT_EXACT,
     compute_lanczos_inv_root_jit,
 )
-from kernels.jit.jit_mixed import train_mixed_jit, predict_mixed_jit, MixedTrainingResult
 from kernels.py_conversion import bulk_copy_to_host_buffer
-from kernels.constants import float_dtype, CAT_KERNEL_GD, CAT_KERNEL_CR, CAT_KERNEL_EHH, CAT_KERNEL_HH, CAT_KERNEL_FE
+from kernels.constants import float_dtype
 from kernels.bbmm_gpu_kernels import kernel_dot_batched_vs_strided
-from kernels.categorical_state import CategoricalCorrelationState
 from kernels.jit.jit_engine_binding_helpers import (
     _info_bool,
     _info_materialization_mode,
     _resolve_exact_predict_lanczos_rank,
 )
-from kernels.jit.jit_engine_multi_output_bindings import (
-    train_multi_output_python,
-    predict_multi_output_python,
-    sample_multi_output_pathwise_python,
-    train_multi_output_mixed_python,
-    sample_multi_output_mixed_pathwise_python,
-    predict_multi_output_mixed_python,
-)
-from kernels.jit.jit_engine_lmc_bindings import (
-    train_lmc_mixed_python,
-    train_lmc_python,
-    sample_lmc_pathwise_python,
-    sample_lmc_mixed_pathwise_python,
-    predict_lmc_python,
-    predict_lmc_mixed_python,
-)
-
 
 struct PredictionCacheJIT(Movable):
     """Device-resident single-output prediction state.
@@ -82,7 +65,7 @@ struct PredictionCacheJIT(Movable):
     var rank: Int
     var has_love_root: Bool
 
-    fn __init__(
+    def __init__(
         out self,
         ctx: DeviceContext,
         var alpha_device: DeviceBuffer[float_dtype],
@@ -98,17 +81,17 @@ struct PredictionCacheJIT(Movable):
         self.rank = rank
         self.has_love_root = has_love_root
 
-    fn __moveinit__(out self, owned other: Self):
-        self.ctx = other.ctx
-        self.alpha_device = other.alpha_device^
-        self.inv_root_device = other.inv_root_device^
-        self.n_train = other.n_train
-        self.rank = other.rank
-        self.has_love_root = other.has_love_root
+    def __init__(out self, *, deinit move: Self):
+        self.ctx = move.ctx
+        self.alpha_device = move.alpha_device^
+        self.inv_root_device = move.inv_root_device^
+        self.n_train = move.n_train
+        self.rank = move.rank
+        self.has_love_root = move.has_love_root
 
 
 @always_inline
-fn _cache_ptr_from_handle(handle: Int) -> UnsafePointer[PredictionCacheJIT, MutAnyOrigin]:
+def _cache_ptr_from_handle(handle: Int) -> UnsafePointer[PredictionCacheJIT, MutAnyOrigin]:
     var s = alloc[Int](1)
     s[] = handle
     var r = s.bitcast[UnsafePointer[PredictionCacheJIT, MutAnyOrigin]]()[]
@@ -120,7 +103,7 @@ fn _cache_ptr_from_handle(handle: Int) -> UnsafePointer[PredictionCacheJIT, MutA
 # Python binding: train with fn-ptr provider
 # =============================================================================
 
-fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Train GP using function pointers from a kernel .so.
     
     Args (from Python):
@@ -169,32 +152,32 @@ fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObjec
     var info = args[0]
     var y_np = args[1]
     var params_np = args[2]
-    var init_noise = Float32(Float64(args[3]))
+    var init_noise = Float32(Float64(py=args[3]))
     
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n = Int(info["n"].__int__())
-    var dim = Int(info["dim"].__int__()) if Bool(info.__contains__("dim")) else 0
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
-    var supports_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var supports_ls_os = Bool(info["supports_fused_ls_os"].__bool__())
-    var supports_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n = Int(py=info["n"])
+    var dim = Int(py=info["dim"]) if Bool(info.__contains__("dim")) else 0
+    var num_gradient_params = Int(py=info["num_gradient_params"])
+    var supports_fused = Bool(py=info["supports_fused_gradient"])
+    var supports_ls_os = Bool(py=info["supports_fused_ls_os"])
+    var supports_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
     
     # Extract fn ptr addresses
-    var fwd_ptr = Int(info["forward_matvec"].__int__())
-    var grad_ptr = Int(info["gradient_matvec"].__int__())
-    var fused_ptr = Int(info["fused_gradient_matvec"].__int__())
-    var lsos_ptr = Int(info["fused_ls_os_gradient_matvec"].__int__())
-    var threep_ptr = Int(info["fused_3param_gradient_matvec"].__int__())
-    var diag_ptr = Int(info["extract_diagonal"].__int__())
-    var updp_ptr = Int(info["update_params"].__int__())
-    var updn_ptr = Int(info["update_noise"].__int__())
-    var get_noise_ptr = Int(info["get_noise"].__int__())
-    var get_noise_mode_ptr = Int(info["get_noise_mode"].__int__()) if Bool(info.__contains__("get_noise_mode")) else 0
-    var get_noise_vector_ptr = Int(info["get_noise_vector_ptr"].__int__()) if Bool(info.__contains__("get_noise_vector_ptr")) else 0
-    var get_diag_val_ptr = Int(info["get_diagonal_value"].__int__())
-    var noise_group_ptr_addr = Int(info["noise_group_ptr"].__int__()) if Bool(info.__contains__("noise_group_ptr")) else 0
-    var num_noise_groups = Int(info["num_noise_groups"].__int__()) if Bool(info.__contains__("num_noise_groups")) else 0
+    var fwd_ptr = Int(py=info["forward_matvec"])
+    var grad_ptr = Int(py=info["gradient_matvec"])
+    var fused_ptr = Int(py=info["fused_gradient_matvec"])
+    var lsos_ptr = Int(py=info["fused_ls_os_gradient_matvec"])
+    var threep_ptr = Int(py=info["fused_3param_gradient_matvec"])
+    var diag_ptr = Int(py=info["extract_diagonal"])
+    var updp_ptr = Int(py=info["update_params"])
+    var updn_ptr = Int(py=info["update_noise"])
+    var get_noise_ptr = Int(py=info["get_noise"])
+    var get_noise_mode_ptr = Int(py=info["get_noise_mode"]) if Bool(info.__contains__("get_noise_mode")) else 0
+    var get_noise_vector_ptr = Int(py=info["get_noise_vector_ptr"]) if Bool(info.__contains__("get_noise_vector_ptr")) else 0
+    var get_diag_val_ptr = Int(py=info["get_diagonal_value"])
+    var noise_group_ptr_addr = Int(py=info["noise_group_ptr"]) if Bool(info.__contains__("noise_group_ptr")) else 0
+    var num_noise_groups = Int(py=info["num_noise_groups"]) if Bool(info.__contains__("num_noise_groups")) else 0
     
     # Parse optional training args
     var max_iterations = 100
@@ -204,39 +187,39 @@ fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObjec
     var cg_tol = Float32(1e-2)
     var precond_rank = 10
     var verbose = False
-    max_iterations = Int(args[4].__int__())
-    learning_rate = Float32(Float64(args[5]))
-    num_probes = Int(args[6].__int__())
-    max_cg_iter = Int(args[7].__int__())
-    cg_tol = Float32(Float64(args[8]))
-    precond_rank = Int(args[9].__int__())
-    verbose = Bool(args[10].__bool__())
+    max_iterations = Int(py=args[4])
+    learning_rate = Float32(Float64(py=args[5]))
+    num_probes = Int(py=args[6])
+    max_cg_iter = Int(py=args[7])
+    cg_tol = Float32(Float64(py=args[8]))
+    precond_rank = Int(py=args[9])
+    verbose = Bool(py=args[10])
     var use_cosine_lr = True
-    use_cosine_lr = Bool(args[11].__bool__())
+    use_cosine_lr = Bool(py=args[11])
     var use_preconditioner = True
-    use_preconditioner = Bool(args[12].__bool__())
-    var max_tridiag_iter = Int(args[13].__int__())
-    var precond_rebuild_threshold = Float32(Float64(args[14]))
-    var precond_method = Int(args[15].__int__())
-    var init_mean = Float32(Float64(args[16]))
+    use_preconditioner = Bool(py=args[12])
+    var max_tridiag_iter = Int(py=args[13])
+    var precond_rebuild_threshold = Float32(Float64(py=args[14]))
+    var precond_method = Int(py=args[15])
+    var init_mean = Float32(Float64(py=args[16]))
     var enable_early_stopping = False
     var early_stop_patience = 10
     var early_stop_tol = Float32(1e-4)
     if len(args) > 17:
-        enable_early_stopping = Bool(args[17].__bool__())
+        enable_early_stopping = Bool(py=args[17])
     if len(args) > 18:
-        early_stop_patience = Int(args[18].__int__())
+        early_stop_patience = Int(py=args[18])
     if len(args) > 19:
-        early_stop_tol = Float32(Float64(args[19]))
+        early_stop_tol = Float32(Float64(py=args[19]))
     var learn_noise = True
     if len(args) > 20:
-        learn_noise = Bool(args[20].__bool__())
+        learn_noise = Bool(py=args[20])
     var noise_floor = Float32(1e-6)
     if len(args) > 21:
-        noise_floor = Float32(Float64(args[21]))
+        noise_floor = Float32(Float64(py=args[21]))
     var noise_regularization = Float32(0.01)
     if len(args) > 22:
-        noise_regularization = Float32(Float64(args[22]))
+        noise_regularization = Float32(Float64(py=args[22]))
     var progress_callback: PythonObject = None
     var progress_interval = 1
     var progress_enabled = False
@@ -244,7 +227,7 @@ fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObjec
         progress_callback = args[23]
         progress_enabled = True
     if len(args) > 24:
-        progress_interval = Int(args[24].__int__())
+        progress_interval = Int(py=args[24])
     
     # Create DeviceContext and copy y to host buffer
     var ctx = DeviceContext()
@@ -436,7 +419,7 @@ fn train_python(py_self: PythonObject, args: PythonObject) raises -> PythonObjec
 # Python binding: isolated generated matvec benchmarks
 # =============================================================================
 
-fn benchmark_provider_ops_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def benchmark_provider_ops_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Benchmark generated provider matvec operations in isolation.
 
     Args:
@@ -456,10 +439,10 @@ fn benchmark_provider_ops_python(py_self: PythonObject, args: PythonObject) rais
     var np = Python.import_module("numpy")
     var info = args[0]
     var rhs_np = args[1]
-    var num_cols = Int(args[2].__int__())
-    var op_code = Int(args[3].__int__())
-    var repeats = Int(args[4].__int__())
-    var warmup = Int(args[5].__int__())
+    var num_cols = Int(py=args[2])
+    var op_code = Int(py=args[3])
+    var repeats = Int(py=args[4])
+    var warmup = Int(py=args[5])
 
     if num_cols <= 0:
         raise Error("num_cols must be positive")
@@ -472,11 +455,11 @@ fn benchmark_provider_ops_python(py_self: PythonObject, args: PythonObject) rais
 
     var ctx = DeviceContext()
     var provider = _provider_from_info(info, ctx)
-    var n = Int(info["n"].__int__())
-    var num_params = Int(info["num_gradient_params"].__int__())
+    var n = Int(py=info["n"])
+    var num_params = Int(py=info["num_gradient_params"])
     var total = n * num_cols
     var rhs_c = np.ascontiguousarray(rhs_np, dtype=np.float32).flatten()
-    if Int(rhs_c.size.__int__()) != total:
+    if Int(py=rhs_c.size) != total:
         raise Error("rhs size does not match n * num_cols")
 
     var rhs_host = ctx.enqueue_create_host_buffer[float_dtype](total)
@@ -571,34 +554,34 @@ fn benchmark_provider_ops_python(py_self: PythonObject, args: PythonObject) rais
 # Python binding: predict with fn-ptr provider
 # =============================================================================
 
-fn _provider_from_info(info: PythonObject, ctx: DeviceContext) raises -> ErasedJITProvider:
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n = Int(info["n"].__int__())
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
-    var supports_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var supports_ls_os = Bool(info["supports_fused_ls_os"].__bool__())
-    var supports_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+def _provider_from_info(info: PythonObject, ctx: DeviceContext) raises -> ErasedJITProvider:
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n = Int(py=info["n"])
+    var num_gradient_params = Int(py=info["num_gradient_params"])
+    var supports_fused = Bool(py=info["supports_fused_gradient"])
+    var supports_ls_os = Bool(py=info["supports_fused_ls_os"])
+    var supports_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
 
-    var fwd_ptr = Int(info["forward_matvec"].__int__())
-    var grad_ptr = Int(info["gradient_matvec"].__int__())
-    var fused_ptr = Int(info["fused_gradient_matvec"].__int__())
-    var lsos_ptr = Int(info["fused_ls_os_gradient_matvec"].__int__())
-    var threep_ptr = Int(info["fused_3param_gradient_matvec"].__int__())
-    var diag_ptr = Int(info["extract_diagonal"].__int__())
-    var updp_ptr = Int(info["update_params"].__int__())
-    var updn_ptr = Int(info["update_noise"].__int__())
-    var get_noise_ptr = Int(info["get_noise"].__int__())
-    var get_noise_mode_ptr = Int(info["get_noise_mode"].__int__()) if Bool(info.__contains__("get_noise_mode")) else 0
-    var get_noise_vector_ptr = Int(info["get_noise_vector_ptr"].__int__()) if Bool(info.__contains__("get_noise_vector_ptr")) else 0
-    var get_diag_val_ptr = Int(info["get_diagonal_value"].__int__())
+    var fwd_ptr = Int(py=info["forward_matvec"])
+    var grad_ptr = Int(py=info["gradient_matvec"])
+    var fused_ptr = Int(py=info["fused_gradient_matvec"])
+    var lsos_ptr = Int(py=info["fused_ls_os_gradient_matvec"])
+    var threep_ptr = Int(py=info["fused_3param_gradient_matvec"])
+    var diag_ptr = Int(py=info["extract_diagonal"])
+    var updp_ptr = Int(py=info["update_params"])
+    var updn_ptr = Int(py=info["update_noise"])
+    var get_noise_ptr = Int(py=info["get_noise"])
+    var get_noise_mode_ptr = Int(py=info["get_noise_mode"]) if Bool(info.__contains__("get_noise_mode")) else 0
+    var get_noise_vector_ptr = Int(py=info["get_noise_vector_ptr"]) if Bool(info.__contains__("get_noise_vector_ptr")) else 0
+    var get_diag_val_ptr = Int(py=info["get_diagonal_value"])
 
     var has_cross = Bool(info.__contains__("cross_matvec"))
-    var cross_ptr = Int(info["cross_matvec"].__int__()) if has_cross else 0
+    var cross_ptr = Int(py=info["cross_matvec"]) if has_cross else 0
     var has_diag_test = Bool(info.__contains__("extract_diagonal_test"))
-    var diag_test_ptr = Int(info["extract_diagonal_test"].__int__()) if has_diag_test else 0
+    var diag_test_ptr = Int(py=info["extract_diagonal_test"]) if has_diag_test else 0
     var has_fill_cross = Bool(info.__contains__("fill_cross_covariance"))
-    var fill_cross_ptr = Int(info["fill_cross_covariance"].__int__()) if has_fill_cross else 0
+    var fill_cross_ptr = Int(py=info["fill_cross_covariance"]) if has_fill_cross else 0
     var has_prediction = has_cross and has_diag_test
 
     return ErasedJITProvider(
@@ -633,7 +616,7 @@ fn _provider_from_info(info: PythonObject, ctx: DeviceContext) raises -> ErasedJ
     )
 
 
-fn prepare_prediction_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def prepare_prediction_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Prepare device-resident alpha and optional LOVE root for prediction."""
     var num_args = len(args)
     if num_args < 11 or num_args > 13:
@@ -645,19 +628,19 @@ fn prepare_prediction_cache_python(py_self: PythonObject, args: PythonObject) ra
     var info = args[0]
     var y_np = args[1]
     var params_np = args[2]
-    var final_noise = Float32(Float64(args[3]))
-    var final_mean = Float32(Float64(args[4]))
-    var variance_method = Int(args[5].__int__())
-    var max_cg_iter = Int(args[6].__int__())
-    var cg_tol = Float32(Float64(args[7]))
-    var precond_rank = Int(args[8].__int__())
-    var lanczos_rank = Int(args[9].__int__())
-    var provider_state_current = Bool(args[10].__bool__())
+    var final_noise = Float32(Float64(py=args[3]))
+    var final_mean = Float32(Float64(py=args[4]))
+    var variance_method = Int(py=args[5])
+    var max_cg_iter = Int(py=args[6])
+    var cg_tol = Float32(Float64(py=args[7]))
+    var precond_rank = Int(py=args[8])
+    var lanczos_rank = Int(py=args[9])
+    var provider_state_current = Bool(py=args[10])
     var use_cached_alpha = num_args > 11
     var use_cached_love_root = num_args > 12
 
-    var n_train = Int(info["n"].__int__())
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
+    var n_train = Int(py=info["n"])
+    var num_gradient_params = Int(py=info["num_gradient_params"])
     var use_materialized = _info_materialization_mode(info) != 0
     lanczos_rank = _resolve_exact_predict_lanczos_rank(
         info, lanczos_rank, False, use_materialized,
@@ -767,11 +750,11 @@ fn prepare_prediction_cache_python(py_self: PythonObject, args: PythonObject) ra
     return out
 
 
-fn destroy_prediction_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def destroy_prediction_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Destroy a prediction cache returned by prepare_prediction_cache()."""
     if len(args) != 1:
         raise Error("destroy_prediction_cache() expects 1 positional argument")
-    var handle = Int(args[0].__int__())
+    var handle = Int(py=args[0])
     if handle != 0:
         var cache_ptr = _cache_ptr_from_handle(handle)
         cache_ptr.destroy_pointee()
@@ -779,7 +762,7 @@ fn destroy_prediction_cache_python(py_self: PythonObject, args: PythonObject) ra
     return PythonObject(True)
 
 
-fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Predict using a device-resident PredictionCacheJIT handle."""
     var num_args = len(args)
     if num_args < 7 or num_args > 14:
@@ -789,15 +772,15 @@ fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -
     var total_start_ns = Int(perf_counter_ns())
 
     var info = args[0]
-    var cache_handle = Int(args[1].__int__())
+    var cache_handle = Int(py=args[1])
     if cache_handle == 0:
         raise Error("predict_with_cache() received null cache handle")
     var cache_ptr = _cache_ptr_from_handle(cache_handle)
     var x_test_np = args[2]
     var params_np = args[3]
-    var final_noise = Float32(Float64(args[4]))
-    var final_mean = Float32(Float64(args[5]))
-    var variance_method = Int(args[6].__int__())
+    var final_noise = Float32(Float64(py=args[4]))
+    var final_mean = Float32(Float64(py=args[5]))
+    var variance_method = Int(py=args[6])
 
     var max_cg_iter = 100
     var cg_tol = Float32(1e-2)
@@ -806,22 +789,22 @@ fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -
     var provider_state_current = False
     var exact_block_cols_override = 0
     if num_args > 7:
-        max_cg_iter = Int(args[7].__int__())
+        max_cg_iter = Int(py=args[7])
     if num_args > 8:
-        cg_tol = Float32(Float64(args[8]))
+        cg_tol = Float32(Float64(py=args[8]))
     if num_args > 9:
-        precond_rank = Int(args[9].__int__())
+        precond_rank = Int(py=args[9])
     if num_args > 10:
-        lanczos_rank = Int(args[10].__int__())
+        lanczos_rank = Int(py=args[10])
     if num_args > 11:
-        provider_state_current = Bool(args[11].__bool__())
+        provider_state_current = Bool(py=args[11])
     if num_args > 12:
-        exact_block_cols_override = Int(args[12].__int__())
+        exact_block_cols_override = Int(py=args[12])
 
-    var n_train = Int(info["n"].__int__())
+    var n_train = Int(py=info["n"])
     if n_train != cache_ptr[].n_train:
         raise Error("prediction cache n_train does not match provider")
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
+    var num_gradient_params = Int(py=info["num_gradient_params"])
     var use_materialized = _info_materialization_mode(info) != 0
     lanczos_rank = _resolve_exact_predict_lanczos_rank(
         info, lanczos_rank, False, use_materialized,
@@ -829,8 +812,8 @@ fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -
     _ = lanczos_rank
 
     var ctx = cache_ptr[].ctx
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
     var provider = _provider_from_info(info, ctx)
     var diag_provider = provider.clone()
     var use_diag_provider = False
@@ -859,7 +842,7 @@ fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -
     ctx.enqueue_copy(x_test_device, x_test_host)
     ctx.synchronize()
 
-    var cached_inv_root_device_ptr = UnsafePointer[Float32, MutAnyOrigin]()
+    var cached_inv_root_device_ptr = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
     var cached_inv_root_rank = 0
     var use_cached_inv_root = False
     if variance_method == PREDICT_LOVE and cache_ptr[].has_love_root:
@@ -941,7 +924,7 @@ fn predict_with_cache_python(py_self: PythonObject, args: PythonObject) raises -
     _ = cache_ptr
     return out
 
-fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Predict using function pointers from a kernel .so.
     
     Args (from Python):
@@ -976,9 +959,9 @@ fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObj
     var y_np = args[1]
     var x_test_np = args[2]
     var params_np = args[3]
-    var final_noise = Float32(Float64(args[4]))
-    var final_mean = Float32(Float64(args[5]))
-    var variance_method = Int(args[6].__int__())
+    var final_noise = Float32(Float64(py=args[4]))
+    var final_mean = Float32(Float64(py=args[5]))
+    var variance_method = Int(py=args[6])
     
     var max_cg_iter = 100
     var cg_tol = Float32(1e-2)
@@ -990,24 +973,24 @@ fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObj
     var use_cached_love_root = False
     var args_len = num_args
     if args_len > 7:
-        max_cg_iter = Int(args[7].__int__())
+        max_cg_iter = Int(py=args[7])
     if args_len > 8:
-        cg_tol = Float32(Float64(args[8]))
+        cg_tol = Float32(Float64(py=args[8]))
     if args_len > 9:
-        precond_rank = Int(args[9].__int__())
+        precond_rank = Int(py=args[9])
     if args_len > 10:
-        lanczos_rank = Int(args[10].__int__())
+        lanczos_rank = Int(py=args[10])
     if args_len > 11:
-        provider_state_current = Bool(args[11].__bool__())
+        provider_state_current = Bool(py=args[11])
     if args_len > 12:
-        exact_block_cols_override = Int(args[12].__int__())
+        exact_block_cols_override = Int(py=args[12])
     if args_len > 13:
         use_cached_alpha = True
     if args_len > 14:
         use_cached_love_root = True
     
-    var n_train = Int(info["n"].__int__())
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
+    var n_train = Int(py=info["n"])
+    var num_gradient_params = Int(py=info["num_gradient_params"])
     var use_materialized = _info_materialization_mode(info) != 0
     lanczos_rank = _resolve_exact_predict_lanczos_rank(
         info, lanczos_rank, False, use_materialized,
@@ -1015,8 +998,8 @@ fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObj
     
     # Update provider with final trained params
     var ctx = DeviceContext()
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
     
     # Create ErasedJITProvider
     var provider = _provider_from_info(info, ctx)
@@ -1097,7 +1080,7 @@ fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObj
         _ = y_device
         _ = y_centered
 
-    var cached_inv_root_device_ptr = UnsafePointer[Float32, MutAnyOrigin]()
+    var cached_inv_root_device_ptr = UnsafePointer[Float32, MutAnyOrigin].unsafe_dangling()
     var cached_inv_root_rank = 0
     if variance_method == PREDICT_LOVE:
         if use_cached_love_root:
@@ -1235,541 +1218,15 @@ fn predict_python(py_self: PythonObject, args: PythonObject) raises -> PythonObj
 
 
 # =============================================================================
-# Python binding: train_mixed (continuous + categorical)
-# =============================================================================
-
-fn train_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
-    """Train mixed continuous+categorical GP.
-    
-    Uses continuous fn-ptrs from kernel .so + categorical correlation matrices
-    managed by the engine's CategoricalCorrelationState.
-    
-    Args:
-        args[0]: provider_info dict
-        args[1]: y numpy array (n,) float32
-        args[2]: initial_cont_params numpy num_cont_params float32
-        args[3]: initial_noise float
-        args[4]: cat_data numpy [n, num_cat_vars] int32
-        args[5]: cat_specs list of dicts {"levels": int, "kernel_type": str}
-        args[6]: initial_cat_params numpy total_cat_params float32
-        args[7]: max_iterations int
-        args[8]: learning_rate float
-        args[14]: method int (0=matrix_free, 1=materialized, 3=auto)
-        args[15]: precond_method int (optional, default=0=greedy)
-        args[16]: enable_early_stopping bool (optional, default=False)
-        args[17]: early_stop_patience int (optional, default=10)
-        args[18]: early_stop_tol float (optional, default=1e-4)
-    """
-    var np = Python.import_module("numpy")
-
-    var info = args[0]
-    var y_np = args[1]
-    var cont_params_np = args[2]
-    var init_noise = Float32(Float64(args[3]))
-    var cat_data_np = args[4]
-    var cat_specs_py = args[5]
-    var cat_params_np = args[6]
-
-    var max_iters = 100
-    var lr = Float32(0.01)
-    var num_probes = 10
-    var max_cg_iter = 100
-    var cg_tol = Float32(1e-2)
-    var precond_rank = 10
-    var verbose = False
-    var method_int = 0
-    var args_len = len(args)
-    if args_len > 7:
-        max_iters = Int(args[7].__int__())
-    if args_len > 8:
-        lr = Float32(Float64(args[8]))
-    if args_len > 9:
-        num_probes = Int(args[9].__int__())
-    if args_len > 10:
-        max_cg_iter = Int(args[10].__int__())
-    if args_len > 11:
-        cg_tol = Float32(Float64(args[11]))
-    if args_len > 12:
-        precond_rank = Int(args[12].__int__())
-    if args_len > 13:
-        verbose = Bool(args[13].__bool__())
-    var precond_method = 0
-    if args_len > 14:
-        method_int = Int(args[14].__int__())
-    if args_len > 15:
-        precond_method = Int(args[15].__int__())
-    var enable_early_stopping = False
-    var early_stop_patience = 10
-    var early_stop_tol = Float32(1e-4)
-    if args_len > 16:
-        enable_early_stopping = Bool(args[16].__bool__())
-    if args_len > 17:
-        early_stop_patience = Int(args[17].__int__())
-    if args_len > 18:
-        early_stop_tol = Float32(Float64(args[18]))
-    var progress_callback: PythonObject = None
-    var progress_interval = 1
-    var progress_enabled = False
-    if args_len > 19:
-        progress_callback = args[19]
-        progress_enabled = True
-    if args_len > 20:
-        progress_interval = Int(args[20].__int__())
-
-    if method_int == 2:
-        raise Error("method int 2 is not a public MojoGP training route")
-    var use_materialized = method_int == 1
-
-    var n = Int(y_np.shape[0])
-    var num_cat_vars = Int(cat_data_np.shape[1])
-    var ctx = DeviceContext()
-
-    # Build level and kernel type lists
-    var levels_list = List[Int]()
-    var ktypes_list = List[Int]()
-    for v in range(num_cat_vars):
-        var spec = cat_specs_py[v]
-        var levels = Int(spec["levels"].__int__())
-        var ktype_str = String(spec["kernel_type"])
-        var ktype = CAT_KERNEL_GD
-        if ktype_str == "gd":
-            ktype = CAT_KERNEL_GD
-        elif ktype_str == "cr":
-            ktype = CAT_KERNEL_CR
-        elif ktype_str == "ehh":
-            ktype = CAT_KERNEL_EHH
-        elif ktype_str == "hh":
-            ktype = CAT_KERNEL_HH
-        elif ktype_str == "fe":
-            ktype = CAT_KERNEL_FE
-        levels_list.append(levels)
-        ktypes_list.append(ktype)
-
-    # Create CategoricalCorrelationState
-    var cat_state = CategoricalCorrelationState(ctx, levels_list^, ktypes_list^, n)
-    var total_cat_params = cat_state.total_cat_params
-
-    # Upload categorical data (variable-major: [cv * n + i])
-    var cat_data_c = np.ascontiguousarray(cat_data_np, dtype=np.int32)
-    var cat_data_host = ctx.enqueue_create_host_buffer[DType.int32](n * num_cat_vars)
-    ctx.synchronize()
-    for v in range(num_cat_vars):
-        for i in range(n):
-            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(cat_data_c[i][v].__int__()))
-    cat_state.upload_categorical_data(cat_data_host)
-
-    # Initialize categorical params
-    var cat_params_c = np.ascontiguousarray(cat_params_np, dtype=np.float32).flatten()
-    var cat_params_host = ctx.enqueue_create_host_buffer[float_dtype](max(total_cat_params, 1))
-    ctx.synchronize()
-    for i in range(total_cat_params):
-        cat_params_host.unsafe_ptr()[i] = Float32(Float64(cat_params_c[i]))
-    cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
-
-    # Extract provider info
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_lsos = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
-
-    # Build provider with mixed fn-ptrs
-    var cont_params_c = np.ascontiguousarray(cont_params_np, dtype=np.float32).flatten()
-    var provider = ErasedJITProvider(
-        provider_ptr=provider_ptr, ctx=ctx, n=n_prov,
-        x_ptr=_cvt_xptr(x_ptr_addr),
-        num_gradient_params=num_gp,
-        supports_fused_gradient=sup_fused,
-        supports_fused_ls_os=sup_lsos,
-        supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
-        cross_matvec=get_noop_cross(),
-        extract_diagonal_test=get_noop_diagtest(),
-        has_prediction=False,
-        kronecker_forward_matvec=get_noop_kron_fwd(),
-        kronecker_gradient_matvec=get_noop_kron_grad(),
-        has_kronecker=False,
-        mixed_forward_matvec=_cvt_mixed_fwd(Int(info["mixed_forward_matvec"].__int__())),
-        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(info["mixed_fused_gradient_matvec"].__int__())),
-        mixed_cross_matvec=_cvt_mixed_cross(Int(info["mixed_cross_matvec"].__int__())),
-        mixed_extract_diagonal=_cvt_mixed_diag(Int(info["mixed_extract_diagonal"].__int__())),
-        mixed_materialize=_cvt_mixed_mat(Int(info["mixed_materialize"].__int__())),
-        has_mixed=True,
-    )
-
-    # Set initial continuous params
-    var cont_params_host = ctx.enqueue_create_host_buffer[float_dtype](max(num_gp, 1))
-    ctx.synchronize()
-    for i in range(num_gp):
-        cont_params_host.unsafe_ptr()[i] = Float32(Float64(cont_params_c[i]))
-    provider.update_params(cont_params_host.unsafe_ptr())
-    provider.update_noise(init_noise)
-
-    # Build y host buffer
-    var y_c = np.ascontiguousarray(y_np, dtype=np.float32)
-    var y_host = ctx.enqueue_create_host_buffer[float_dtype](n)
-    ctx.synchronize()
-    bulk_copy_to_host_buffer(y_c, y_host, n)
-
-    # Train via train_mixed_jit (split Adam: cont params via BBMM, cat via post-BBMM)
-    var result = train_mixed_jit(
-        provider^, cat_state^, ctx,
-        y_host.unsafe_ptr(), n,
-        num_cont_params=num_gp,
-        initial_cont_params_ptr=cont_params_host.unsafe_ptr(),
-        initial_noise=init_noise,
-        initial_cat_params_ptr=cat_params_host.unsafe_ptr(),
-        total_cat_params=total_cat_params,
-        max_iterations=max_iters,
-        learning_rate=lr,
-        num_probes=num_probes,
-        max_cg_iter=max_cg_iter,
-        cg_tol=cg_tol,
-        precond_rank=precond_rank,
-        precond_method=precond_method,
-        verbose=verbose,
-        use_materialized=use_materialized,
-        enable_early_stopping=enable_early_stopping,
-        early_stop_patience=early_stop_patience,
-        early_stop_tol=early_stop_tol,
-        progress_callback=progress_callback,
-        progress_interval=progress_interval,
-        progress_enabled=progress_enabled,
-    )
-
-    # Build return dict
-    var out = Python.dict()
-    out["status"] = "trained"
-    out["num_cat_vars"] = num_cat_vars
-    out["total_cat_params"] = total_cat_params
-    out["num_cont_params"] = result.num_cont_params
-    out["nll"] = Float64(result.final_nll)
-    out["noise"] = Float64(result.noise)
-    out["mean"] = Float64(result.mean)
-    out["iterations"] = result.iterations
-    out["converged"] = result.converged
-    out["training_route"] = "materialized" if use_materialized else "matrix_free"
-    out["materialization_mode"] = method_int
-    out["precond_method"] = precond_method
-    out["precond_rank"] = precond_rank
-    out["enable_early_stopping"] = enable_early_stopping
-    out["early_stop_patience"] = early_stop_patience
-    out["early_stop_tol"] = Float64(early_stop_tol)
-
-    var params_list = Python.list()
-    for i in range(result.num_cont_params):
-        params_list.append(Float64(result.final_params[i]))
-    out["params"] = params_list
-
-    # Trained categorical params (unconstrained)
-    var cat_out = np.zeros(total_cat_params, dtype=np.float32)
-    for k in range(total_cat_params):
-        cat_out[k] = Float64(result.cat_params[k])
-    out["cat_params"] = cat_out
-
-    # Iteration timing
-    var iter_times_list = Python.list()
-    for i in range(len(result.iter_times_ns)):
-        iter_times_list.append(Float64(result.iter_times_ns[i]) / 1e6)
-    out["iter_times_ms"] = iter_times_list
-
-    var iter_times_ns_list = Python.list()
-    for i in range(len(result.iter_times_ns)):
-        iter_times_ns_list.append(result.iter_times_ns[i])
-    out["iter_times_ns"] = iter_times_ns_list
-
-    # NLL history
-    var nll_hist_list = Python.list()
-    for i in range(len(result.nll_history)):
-        nll_hist_list.append(Float64(result.nll_history[i]))
-    out["nll_history"] = nll_hist_list
-
-    var cg_hist_list = Python.list()
-    for i in range(len(result.cg_iterations_history)):
-        cg_hist_list.append(result.cg_iterations_history[i])
-    out["cg_iterations_history"] = cg_hist_list
-
-    _ = cat_data_host
-    _ = cat_params_host
-    _ = cont_params_host
-    _ = y_host
-
-    return out
-
-
-# =============================================================================
-# Python binding: predict_mixed (continuous + categorical)
-# =============================================================================
-
-fn predict_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
-    """Predict with a trained mixed continuous+categorical GP.
-
-    Args:
-        args[0]: provider_info dict (with mixed fn-ptrs from kernel .so)
-        args[1]: y_train numpy [n_train] float32
-        args[2]: x_test numpy [n_test x dim] float32
-        args[3]: cat_train numpy [n_train x num_cat_vars] int32
-        args[4]: cat_test numpy [n_test x num_cat_vars] int32
-        args[5]: cont_params numpy [num_cont_params] float32 (trained)
-        args[6]: noise float (trained)
-        args[7]: mean float (trained)
-        args[8]: cat_params numpy [total_cat_params] float32 (trained, unconstrained)
-        args[9]: cat_specs list of dicts {"levels": int, "kernel_type": str}
-        args[10]: variance_method int (0=mean_only, 1=love, 2=exact), default 1
-        args[11]: max_cg_iter int, default 100
-        args[12]: cg_tol float, default 1e-2
-        args[13]: precond_rank int, default 10
-        args[14]: lanczos_rank int, default auto
-        args[15]: method int (0=matrix_free, 1=materialized, 3=auto)
-    """
-    var np = Python.import_module("numpy")
-
-    var info = args[0]
-    var y_np = args[1]
-    var x_test_np = args[2]
-    var cat_train_np = args[3]
-    var cat_test_np = args[4]
-    var cont_params_np = args[5]
-    var noise = Float32(Float64(args[6]))
-    var mean = Float32(Float64(args[7]))
-    var cat_params_np = args[8]
-    var cat_specs_py = args[9]
-
-    var variance_method = PREDICT_LOVE
-    var max_cg_iter = 100
-    var cg_tol = Float32(1e-2)
-    var precond_rank = 10
-    var lanczos_rank = 0
-    var method_int = 0
-    var args_len = len(args)
-    if args_len > 10:
-        variance_method = Int(args[10].__int__())
-    if args_len > 11:
-        max_cg_iter = Int(args[11].__int__())
-    if args_len > 12:
-        cg_tol = Float32(Float64(args[12]))
-    if args_len > 13:
-        precond_rank = Int(args[13].__int__())
-    if args_len > 14:
-        lanczos_rank = Int(args[14].__int__())
-    if args_len > 15:
-        method_int = Int(args[15].__int__())
-
-    if method_int == 2:
-        raise Error("method int 2 is not a public MojoGP training route")
-    var use_materialized = method_int == 1
-    lanczos_rank = _resolve_exact_predict_lanczos_rank(
-        info, lanczos_rank, True, use_materialized,
-    )
-
-    var n_train = Int(y_np.shape[0])
-    var n_test = Int(x_test_np.shape[0])
-    var num_cat_vars = Int(cat_train_np.shape[1])
-    var ctx = DeviceContext()
-
-    # Build level and kernel type lists
-    var levels_list = List[Int]()
-    var ktypes_list = List[Int]()
-    for v in range(num_cat_vars):
-        var spec = cat_specs_py[v]
-        var levels = Int(spec["levels"].__int__())
-        var ktype_str = String(spec["kernel_type"])
-        var ktype = CAT_KERNEL_GD
-        if ktype_str == "gd":
-            ktype = CAT_KERNEL_GD
-        elif ktype_str == "cr":
-            ktype = CAT_KERNEL_CR
-        elif ktype_str == "ehh":
-            ktype = CAT_KERNEL_EHH
-        elif ktype_str == "hh":
-            ktype = CAT_KERNEL_HH
-        elif ktype_str == "fe":
-            ktype = CAT_KERNEL_FE
-        levels_list.append(levels)
-        ktypes_list.append(ktype)
-
-    # Rebuild CategoricalCorrelationState with training data
-    var cat_state = CategoricalCorrelationState(ctx, levels_list^, ktypes_list^, n_train)
-    var total_cat_params = cat_state.total_cat_params
-
-    var cat_train_c = np.ascontiguousarray(cat_train_np, dtype=np.int32)
-    var cat_data_host = ctx.enqueue_create_host_buffer[DType.int32](n_train * num_cat_vars)
-    ctx.synchronize()
-    for v in range(num_cat_vars):
-        for i in range(n_train):
-            cat_data_host.unsafe_ptr()[v * n_train + i] = Int32(Int(cat_train_c[i][v].__int__()))
-    cat_state.upload_categorical_data(cat_data_host)
-
-    # Update correlation matrices from trained cat_params
-    var cat_params_c = np.ascontiguousarray(cat_params_np, dtype=np.float32).flatten()
-    var cat_params_host = ctx.enqueue_create_host_buffer[float_dtype](max(total_cat_params, 1))
-    ctx.synchronize()
-    for i in range(total_cat_params):
-        cat_params_host.unsafe_ptr()[i] = Float32(Float64(cat_params_c[i]))
-    cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
-
-    # Build provider with mixed fn-ptrs and trained cont params
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_lsos = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
-
-    var cont_params_c = np.ascontiguousarray(cont_params_np, dtype=np.float32).flatten()
-    var provider = ErasedJITProvider(
-        provider_ptr=provider_ptr, ctx=ctx, n=n_prov,
-        x_ptr=_cvt_xptr(x_ptr_addr),
-        num_gradient_params=num_gp,
-        supports_fused_gradient=sup_fused,
-        supports_fused_ls_os=sup_lsos,
-        supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
-        cross_matvec=get_noop_cross(),
-        extract_diagonal_test=get_noop_diagtest(),
-        has_prediction=False,
-        kronecker_forward_matvec=get_noop_kron_fwd(),
-        kronecker_gradient_matvec=get_noop_kron_grad(),
-        has_kronecker=False,
-        mixed_forward_matvec=_cvt_mixed_fwd(Int(info["mixed_forward_matvec"].__int__())),
-        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(info["mixed_fused_gradient_matvec"].__int__())),
-        mixed_cross_matvec=_cvt_mixed_cross(Int(info["mixed_cross_matvec"].__int__())),
-        mixed_extract_diagonal=_cvt_mixed_diag(Int(info["mixed_extract_diagonal"].__int__())),
-        mixed_materialize=_cvt_mixed_mat(Int(info["mixed_materialize"].__int__())),
-        has_mixed=True,
-    )
-
-    # Set trained cont params and noise
-    var params_host = ctx.enqueue_create_host_buffer[float_dtype](max(num_gp, 1))
-    ctx.synchronize()
-    for i in range(num_gp):
-        params_host.unsafe_ptr()[i] = Float32(Float64(cont_params_c[i]))
-    provider.update_params(params_host.unsafe_ptr())
-    provider.update_noise(noise)
-
-    # Upload y_train to GPU
-    var y_c = np.ascontiguousarray(y_np, dtype=np.float32)
-    var y_host = ctx.enqueue_create_host_buffer[float_dtype](n_train)
-    ctx.synchronize()
-    bulk_copy_to_host_buffer(y_c, y_host, n_train)
-    var y_device = ctx.enqueue_create_buffer[float_dtype](n_train)
-    ctx.enqueue_copy(y_device, y_host)
-
-    # Upload x_test to GPU
-    var dim = Int(x_test_np.shape[1])
-    var x_test_c = np.ascontiguousarray(x_test_np, dtype=np.float32)
-    var x_test_host = ctx.enqueue_create_host_buffer[float_dtype](n_test * dim)
-    ctx.synchronize()
-    bulk_copy_to_host_buffer(x_test_c.ravel(), x_test_host, n_test * dim)
-    var x_test_device = ctx.enqueue_create_buffer[float_dtype](n_test * dim)
-    ctx.enqueue_copy(x_test_device, x_test_host)
-
-    # Upload cat_test to GPU (variable-major: [cv * n_test + i])
-    var cat_test_c = np.ascontiguousarray(cat_test_np, dtype=np.int32)
-    var cat_test_host = ctx.enqueue_create_host_buffer[DType.int32](n_test * num_cat_vars)
-    ctx.synchronize()
-    for v in range(num_cat_vars):
-        for i in range(n_test):
-            cat_test_host.unsafe_ptr()[v * n_test + i] = Int32(Int(cat_test_c[i][v].__int__()))
-    var cat_test_device = ctx.enqueue_create_buffer[DType.int32](n_test * num_cat_vars)
-    ctx.enqueue_copy(cat_test_device, cat_test_host)
-    ctx.synchronize()
-
-    # Predict
-    var pred = predict_mixed_jit(
-        provider^, cat_state^, ctx,
-        y_device.unsafe_ptr(),
-        x_test_device.unsafe_ptr(),
-        cat_test_device.unsafe_ptr(),
-        n_train, n_test, dim, noise, mean,
-        variance_method,
-        max_cg_iter=max_cg_iter,
-        cg_tol=cg_tol,
-        precond_rank=precond_rank,
-        lanczos_rank=lanczos_rank,
-        use_materialized=use_materialized,
-    )
-
-    # Build return dict
-    var out = Python.dict()
-    var mean_arr = np.zeros(n_test, dtype=np.float32)
-    for i in range(n_test):
-        mean_arr[i] = Float64(pred.mean.unsafe_ptr()[i])
-    out["mean"] = mean_arr
-    out["lanczos_rank_used"] = lanczos_rank
-
-    if pred.has_variance:
-        var var_arr = np.zeros(n_test, dtype=np.float32)
-        for i in range(n_test):
-            var_arr[i] = Float64(pred.variance.unsafe_ptr()[i])
-        out["variance"] = var_arr
-        out["std"] = np.sqrt(var_arr)
-    else:
-        out["variance"] = np.zeros(n_test, dtype=np.float32)
-        out["std"] = np.zeros(n_test, dtype=np.float32)
-
-    _ = cat_data_host
-    _ = cat_params_host
-    _ = params_host
-    _ = y_host
-    _ = y_device
-    _ = x_test_host
-    _ = x_test_device
-    _ = cat_test_host
-    _ = cat_test_device
-
-    return out
-
-
-# =============================================================================
 # Module Initialization
 # =============================================================================
 
 @export
-fn PyInit_mojogp_jit_engine() -> PythonObject:
+def PyInit_mojogp_jit_engine() abi("C") -> PythonObject:
     try:
         var m = PythonModuleBuilder("mojogp_jit_engine")
         m.def_py_function[train_python]("train", docstring="Train GP with JIT kernel fn ptrs")
         m.def_py_function[benchmark_provider_ops_python]("benchmark_provider_ops", docstring="Benchmark generated provider matvec ops in isolation")
-        m.def_py_function[prepare_prediction_cache_python]("prepare_prediction_cache", docstring="Prepare device-resident single-output prediction cache")
-        m.def_py_function[predict_with_cache_python]("predict_with_cache", docstring="Predict with a device-resident single-output prediction cache")
-        m.def_py_function[destroy_prediction_cache_python]("destroy_prediction_cache", docstring="Destroy a device-resident single-output prediction cache")
-        m.def_py_function[predict_python]("predict", docstring="Predict with JIT kernel fn ptrs")
-        m.def_py_function[train_multi_output_python]("train_multi_output", docstring="Train multi-output GP with Kronecker/ICM")
-        m.def_py_function[predict_multi_output_python]("predict_multi_output", docstring="Predict mean for multi-output GP with Kronecker/ICM")
-        m.def_py_function[sample_multi_output_pathwise_python]("sample_multi_output_pathwise", docstring="Compute one backend correction sample for MultiOutputGP pathwise sampling")
-        m.def_py_function[train_multi_output_mixed_python]("train_multi_output_mixed", docstring="Train mixed multi-output GP with Kronecker/ICM")
-        m.def_py_function[sample_multi_output_mixed_pathwise_python]("sample_multi_output_mixed_pathwise", docstring="Compute one backend correction sample for mixed MultiOutputGP pathwise sampling")
-        m.def_py_function[predict_multi_output_mixed_python]("predict_multi_output_mixed", docstring="Predict with trained mixed multi-output GP")
-        m.def_py_function[train_mixed_python]("train_mixed", docstring="Train mixed continuous+categorical GP")
-        m.def_py_function[predict_mixed_python]("predict_mixed", docstring="Predict with trained mixed continuous+categorical GP")
-        m.def_py_function[train_lmc_mixed_python]("train_lmc_mixed", docstring="Train mixed LMC multi-output GP with per-latent categorical state")
-        m.def_py_function[train_lmc_python]("train_lmc", docstring="Train LMC multi-output GP with R latent kernels")
-        m.def_py_function[sample_lmc_pathwise_python]("sample_lmc_pathwise", docstring="Compute one backend correction sample for MultiOutputLMCGP pathwise sampling")
-        m.def_py_function[sample_lmc_mixed_pathwise_python]("sample_lmc_mixed_pathwise", docstring="Compute one backend correction sample for mixed MultiOutputLMCGP pathwise sampling")
-        m.def_py_function[predict_lmc_python]("predict_lmc", docstring="Predict mean for LMC multi-output GP using GPU cross-matvec per latent")
-        m.def_py_function[predict_lmc_mixed_python]("predict_lmc_mixed", docstring="Predict with trained mixed LMC multi-output GP using GPU mixed cross-matvec per latent")
         return m.finalize()
     except e:
-        return abort[PythonObject]("Failed to init mojogp_jit_engine: " + String(e))
+        abort("Failed to init mojogp_jit_engine: " + String(e))

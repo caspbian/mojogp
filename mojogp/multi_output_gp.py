@@ -1001,7 +1001,8 @@ class MultiOutputGP:
             "linear": Kernel.linear,
             "polynomial": Kernel.polynomial,
         }
-        if isinstance(kernel, KernelNode):
+        requested_kernel_is_node = isinstance(kernel, KernelNode)
+        if requested_kernel_is_node:
             self._is_composite = True
         elif isinstance(kernel, str):
             if kernel not in KERNEL_TYPES:
@@ -1025,7 +1026,7 @@ class MultiOutputGP:
         self._compiled_kernel = kernel
         self.task_rank = task_rank
         self.ard = ard
-        self.method = "materialized"
+        self.method = "matrix_free" if ard or requested_kernel_is_node else "materialized"
         self.num_probes = base["num_probes"]
         self.max_cg_iter = base["max_cg_iter"]
         self.cg_tol = base["cg_tol"]

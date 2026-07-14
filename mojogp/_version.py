@@ -1,3 +1,3 @@
 """Package version metadata."""
 
-__version__ = "0.26.6.0"
+__version__ = "0.26.7.0"

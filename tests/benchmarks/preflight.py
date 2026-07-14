@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import uuid
+from importlib import import_module, metadata as importlib_metadata
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
@@ -63,6 +65,16 @@ class ContainerMetadata:
                 self.image_id,
             )
         )
+
+
+@dataclass(frozen=True)
+class ToolchainPackageMetadata:
+    mojogp_version: str | None = None
+    mojo_package_version: str | None = None
+    mojo_cli_version: str | None = None
+    max_package_version: str | None = None
+    accelerator_package_name: str | None = None
+    accelerator_package_version: str | None = None
 
 
 def _env_git_metadata() -> GitMetadata | None:
@@ -136,17 +148,173 @@ def get_benchmark_git_metadata(*, cwd: Path = PROJECT_ROOT) -> GitMetadata:
 
 
 def get_container_metadata() -> ContainerMetadata:
+    torch_metadata = _query_torch_gpu_metadata()
+    nvidia_metadata = _query_nvidia_smi_gpu_metadata()
     gpu_total_vram_mb_raw = os.environ.get("MOJOGP_GPU_TOTAL_VRAM_MB")
+    gpu_total_vram_mb = (
+        None if gpu_total_vram_mb_raw in (None, "") else float(gpu_total_vram_mb_raw)
+    )
     return ContainerMetadata(
         runtime=os.environ.get("MOJOGP_CONTAINER_RUNTIME") or None,
         image_tag=os.environ.get("MOJOGP_CONTAINER_IMAGE_TAG") or None,
         image_digest=os.environ.get("MOJOGP_CONTAINER_IMAGE_DIGEST") or None,
         image_id=os.environ.get("MOJOGP_CONTAINER_IMAGE_ID") or None,
-        gpu_name=os.environ.get("MOJOGP_GPU_NAME") or None,
-        gpu_total_vram_mb=None if gpu_total_vram_mb_raw in (None, "") else float(gpu_total_vram_mb_raw),
-        gpu_driver_version=os.environ.get("MOJOGP_GPU_DRIVER_VERSION") or None,
-        cuda_version=os.environ.get("MOJOGP_CUDA_VERSION") or None,
-        gpu_target=os.environ.get("MOJOGP_GPU_TARGET") or None,
+        gpu_name=(
+            os.environ.get("MOJOGP_GPU_NAME")
+            or torch_metadata.get("gpu_name")
+            or nvidia_metadata.get("gpu_name")
+        ),
+        gpu_total_vram_mb=gpu_total_vram_mb
+        if gpu_total_vram_mb is not None
+        else torch_metadata.get("gpu_total_vram_mb")
+        or nvidia_metadata.get("gpu_total_vram_mb"),
+        gpu_driver_version=os.environ.get("MOJOGP_GPU_DRIVER_VERSION")
+        or nvidia_metadata.get("gpu_driver_version"),
+        cuda_version=(
+            os.environ.get("MOJOGP_CUDA_VERSION")
+            or torch_metadata.get("cuda_version")
+            or nvidia_metadata.get("cuda_version")
+        ),
+        gpu_target=(
+            os.environ.get("MOJOGP_GPU_TARGET")
+            or os.environ.get("GPU_TARGET")
+            or torch_metadata.get("gpu_target")
+        ),
+    )
+
+
+def _query_torch_gpu_metadata() -> dict[str, str | float]:
+    try:
+        import torch
+    except Exception:
+        return {}
+    try:
+        if not torch.cuda.is_available():
+            return {}
+        props = torch.cuda.get_device_properties(0)
+        major, minor = torch.cuda.get_device_capability(0)
+        return {
+            "gpu_name": str(props.name),
+            "gpu_total_vram_mb": float(props.total_memory) / (1024.0 * 1024.0),
+            "cuda_version": None
+            if torch.version.cuda is None
+            else str(torch.version.cuda),
+            "gpu_target": f"sm_{major}{minor}",
+        }
+    except Exception:
+        return {}
+
+
+def _query_nvidia_smi_gpu_metadata() -> dict[str, str | float]:
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi is None:
+        return {}
+    try:
+        completed = subprocess.run(
+            [
+                nvidia_smi,
+                "--query-gpu=name,memory.total,driver_version",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if completed.returncode != 0:
+        return {}
+    first_line = next(
+        (line.strip() for line in completed.stdout.splitlines() if line.strip()), ""
+    )
+    if not first_line:
+        return {}
+    parts = [part.strip() for part in first_line.split(",")]
+    if len(parts) < 3:
+        return {}
+    metadata: dict[str, str | float] = {
+        "gpu_name": parts[0],
+        "gpu_driver_version": parts[2],
+    }
+    try:
+        metadata["gpu_total_vram_mb"] = float(parts[1])
+    except ValueError:
+        pass
+    cuda_version = _query_nvidia_smi_cuda_version(nvidia_smi)
+    if cuda_version is not None:
+        metadata["cuda_version"] = cuda_version
+    return metadata
+
+
+def _query_nvidia_smi_cuda_version(nvidia_smi: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            [nvidia_smi],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    match = re.search(r"CUDA Version:\s*([0-9.]+)", completed.stdout)
+    return None if match is None else match.group(1)
+
+
+def _metadata_version(distribution_name: str) -> str | None:
+    try:
+        return importlib_metadata.version(distribution_name)
+    except importlib_metadata.PackageNotFoundError:
+        return None
+
+
+def _mojo_cli_version() -> str | None:
+    mojo_bin = shutil.which("mojo")
+    if mojo_bin is None:
+        return None
+    try:
+        completed = subprocess.run(
+            [mojo_bin, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip() or completed.stderr.strip() or None
+
+
+def get_toolchain_package_metadata(gpu_target: str | None = None) -> ToolchainPackageMetadata:
+    try:
+        from mojogp._version import __version__ as mojogp_version
+    except Exception:  # pragma: no cover - benchmark metadata should not block import diagnostics
+        mojogp_version = None
+
+    accelerator_package_name = None
+    accelerator_package_version = None
+    normalized_target = (gpu_target or os.environ.get("GPU_TARGET") or "").strip().lower().replace("_", "")
+    if normalized_target:
+        accelerator_package_name = f"mojogp-cuda-{normalized_target}"
+        accelerator_package_version = _metadata_version(accelerator_package_name)
+        if accelerator_package_version is None:
+            try:
+                accelerator_module = import_module(f"mojogp_cuda_{normalized_target}")
+                accelerator_package_version = getattr(accelerator_module, "__version__", None)
+            except ImportError:
+                accelerator_package_version = None
+
+    return ToolchainPackageMetadata(
+        mojogp_version=os.environ.get("MOJOGP_BENCHMARK_MOJOGP_VERSION") or mojogp_version,
+        mojo_package_version=os.environ.get("MOJOGP_BENCHMARK_MOJO_PACKAGE_VERSION") or _metadata_version("mojo"),
+        mojo_cli_version=os.environ.get("MOJOGP_BENCHMARK_MOJO_CLI_VERSION") or _mojo_cli_version(),
+        max_package_version=os.environ.get("MOJOGP_BENCHMARK_MAX_PACKAGE_VERSION") or _metadata_version("max"),
+        accelerator_package_name=os.environ.get("MOJOGP_BENCHMARK_ACCELERATOR_PACKAGE") or accelerator_package_name,
+        accelerator_package_version=(
+            os.environ.get("MOJOGP_BENCHMARK_ACCELERATOR_PACKAGE_VERSION") or accelerator_package_version
+        ),
     )
 
 

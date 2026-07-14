@@ -72,32 +72,15 @@ def _median_iter_time_ms(iter_times_ms) -> float | None:
 
 def _timing_payload(iter_times_ms) -> dict[str, object]:
     if iter_times_ms is None:
-        return {
-            "iter_times_ms": None,
-            "iter_time_min_ms": None,
-            "iter_time_q25_ms": None,
-            "iter_time_mean_ms": None,
-            "iter_time_median_ms": None,
-            "iter_time_q75_ms": None,
-            "iter_time_max_ms": None,
-            "iter_time_p5_ms": None,
-            "iter_time_p95_ms": None,
-        }
+        raise ValueError("Benchmark results must include direct per-iteration timings")
     values = np.asarray(iter_times_ms, dtype=np.float64)
     if values.size == 0:
-        return {
-            "iter_times_ms": [],
-            "iter_time_min_ms": 0.0,
-            "iter_time_q25_ms": 0.0,
-            "iter_time_mean_ms": 0.0,
-            "iter_time_median_ms": 0.0,
-            "iter_time_q75_ms": 0.0,
-            "iter_time_max_ms": 0.0,
-            "iter_time_p5_ms": 0.0,
-            "iter_time_p95_ms": 0.0,
-        }
+        raise ValueError("Benchmark direct per-iteration timings must be non-empty")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Benchmark direct per-iteration timings must be finite")
     return {
         "iter_times_ms": values.tolist(),
+        "iter_timing_quality": "direct_per_iteration",
         "iter_time_min_ms": float(np.min(values)),
         "iter_time_q25_ms": float(np.percentile(values, 25)),
         "iter_time_mean_ms": float(np.mean(values)),

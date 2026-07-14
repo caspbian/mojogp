@@ -40,6 +40,7 @@ This file is generated from `mojogp/feature_support.py`. Do not edit it by hand.
 | Kernel Algebra | Nested composites | alpha | exp | exp | exp | exp | in-dev |
 | Kernel Algebra | Multiple categorical leaves | n/a | exp | n/a | exp | n/a | in-dev |
 | Kernel Algebra | Scaled categorical-containing trees | n/a | unsupported | n/a | unsupported | n/a | unsupported |
+| Kernel Family | Persistence Fisher style kernel | in-dev | unsupported | unsupported | unsupported | unsupported | unsupported |
 | Mean / Likelihood | Constant / learned mean offset | alpha | exp | exp | exp | alpha | exp |
 | Noise / Likelihood | Learned scalar homoskedastic noise | alpha | exp | n/a | n/a | n/a | n/a |
 | Noise / Likelihood | Learned per-task homoskedastic noise `[T]` | n/a | n/a | exp | exp | alpha | exp |
@@ -95,6 +96,7 @@ This file is generated from `mojogp/feature_support.py`. Do not edit it by hand.
 | Continuous base kernel | Periodic | alpha | exp | alpha | Less evidence than RBF/Matern |
 | Continuous base kernel | Linear | alpha | exp | alpha | Dot-product kernel |
 | Continuous base kernel | Polynomial | alpha | exp | exp | Fixed positive integer degree; exact feature-map pathwise within feature cap |
+| Topological kernel | PFK | in-dev | unsupported | unsupported | Internal standalone descriptor route under development |
 | Categorical correlation kernel | GD | exp | exp | exp | Mixed surfaces only |
 | Categorical correlation kernel | CR | exp | exp | exp | Mixed surfaces only |
 | Categorical correlation kernel | EHH | exp | exp | exp | Mixed surfaces only |

@@ -20,6 +20,7 @@ from tests.shared.benchmarking.environment import (
     requires_cuda,
     assert_gpu_available,
     assert_gpu_was_used,
+    skip_gpytorch_comparator_if_xsmall_over_vram,
 )
 from tests.shared.benchmarking.result_types import BenchmarkResult
 from tests.shared.benchmarking.metrics import compute_all_accuracy_metrics
@@ -46,25 +47,25 @@ from gpytorch.means import ConstantMean
 # Format: (kernel_spec, name, n_train, n_test, d)
 # kernel_spec is a string that can be parsed by both MojoGP and GPyTorch
 MINIMAL_CONFIGS = [
-    ("rbf+matern52", "rbf_plus_matern52", 200, 50, 5),
+    ("rbf+matern52", "rbf_plus_matern52", 2000, 100, 5),
     # NOTE: rbf*periodic is excluded until its convergence evidence is sufficient.
-    # ("rbf*periodic", "rbf_times_periodic", 200, 50, 3),
+    # ("rbf*periodic", "rbf_times_periodic", 2000, 100, 3),
 ]
 
 MODERATE_CONFIGS = MINIMAL_CONFIGS + [
-    ("rbf+linear", "rbf_plus_linear", 300, 50, 5),
-    ("matern32+matern52", "matern_sum", 300, 50, 5),
+    ("rbf+linear", "rbf_plus_linear", 2000, 100, 5),
+    ("matern32+matern52", "matern_sum", 2000, 100, 5),
     # NOTE: Product kernels with periodic have convergence issues
-    # ("rbf*rbf", "rbf_squared", 300, 50, 5),
-    # ("periodic+linear", "periodic_plus_linear", 300, 50, 3),
+    # ("rbf*rbf", "rbf_squared", 2000, 100, 5),
+    # ("periodic+linear", "periodic_plus_linear", 2000, 100, 3),
 ]
 
 FULL_CONFIGS = MODERATE_CONFIGS + [
-    ("rbf+matern52+linear", "triple_sum", 300, 50, 5),
+    ("rbf+matern52+linear", "triple_sum", 2000, 100, 5),
     # NOTE: Product kernels with periodic have convergence issues
-    # ("rbf*periodic+linear", "product_plus_linear", 300, 50, 3),
-    ("rbf+matern52", "rbf_plus_matern52_large", 500, 100, 5),
-    ("rbf+matern52", "rbf_plus_matern52_highdim", 300, 50, 10),
+    # ("rbf*periodic+linear", "product_plus_linear", 2000, 100, 3),
+    ("rbf+matern52", "rbf_plus_matern52_large", 5000, 200, 5),
+    ("rbf+matern52", "rbf_plus_matern52_highdim", 2000, 100, 10),
 ]
 
 
@@ -552,6 +553,7 @@ class TestCompositePredictionAccuracy:
     ):
         """Full composite kernel prediction accuracy test."""
         assert_gpu_available()
+        skip_gpytorch_comparator_if_xsmall_over_vram(n_train)
 
         print(f"\n=== Composite: {kernel_spec}, n={n_train}, d={d} ===")
         result = self._run_comparison(kernel_spec, name, n_train, n_test, d)

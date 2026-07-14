@@ -6,7 +6,7 @@ This module provides:
 3. Composition operators (SumKernel, ProductKernel, ScaleKernel)
 
 Design principles:
-- All kernels read parameters from a flat UnsafePointer[Float32] at offset 0
+- All kernels read parameters from a flat UnsafePointer[Float32, MutAnyOrigin] at offset 0
 - Composition operators offset the pointer for sub-kernels
 - Arbitrary nesting is supported: SumKernel[ProductKernel[RBF, Periodic], Linear]
 - All gradient computations are explicit analytical derivatives (no autograd)
@@ -19,9 +19,9 @@ Example usage:
     var grad = MyKernel.gradient[5](x_i, x_j, params_ptr, param_idx)
 """
 
-from collections import InlineArray
-from math import exp as math_exp, sqrt, sin, cos, log
-from memory import UnsafePointer
+from std.collections import InlineArray
+from std.math import exp as math_exp, sqrt, sin, cos, log
+from std.memory import UnsafePointer
 
 from .constants import PI, SQRT3, SQRT5
 
@@ -43,29 +43,29 @@ trait ComposableKernel:
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         """Compute k(x_i, x_j) given parameters at params_ptr."""
         ...
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         """Compute dk/d(theta[param_idx]) analytically."""
         ...
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Compute all dk/d(theta[p]) for p in [0, num_params()) and write to grads_out.
@@ -78,7 +78,7 @@ trait ComposableKernel:
         ...
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         """Number of hyperparameters this kernel reads from params_ptr."""
         ...
 
@@ -88,7 +88,7 @@ trait ComposableKernel:
 # =============================================================================
 
 @always_inline
-fn compute_dist_sq[DIM: Int](
+def compute_dist_sq[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
 ) -> Float32:
@@ -102,7 +102,7 @@ fn compute_dist_sq[DIM: Int](
 
 
 @always_inline
-fn compute_dot_product[DIM: Int](
+def compute_dot_product[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
 ) -> Float32:
@@ -132,10 +132,10 @@ struct RBFComposable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var lengthscale = params_ptr[0]
         var outputscale = params_ptr[1]
@@ -145,10 +145,10 @@ struct RBFComposable(ComposableKernel):
         return outputscale * math_exp(dist_sq * inv_2ls2)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var lengthscale = params_ptr[0]
@@ -166,10 +166,10 @@ struct RBFComposable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var lengthscale = params_ptr[0]
@@ -181,7 +181,7 @@ struct RBFComposable(ComposableKernel):
         grads_out[1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 2
 
 
@@ -200,10 +200,10 @@ struct Matern12Composable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var lengthscale = params_ptr[0]
         var outputscale = params_ptr[1]
@@ -216,10 +216,10 @@ struct Matern12Composable(ComposableKernel):
         return outputscale * math_exp(-r / lengthscale)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var lengthscale = params_ptr[0]
@@ -240,10 +240,10 @@ struct Matern12Composable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var lengthscale = params_ptr[0]
@@ -257,7 +257,7 @@ struct Matern12Composable(ComposableKernel):
         grads_out[1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 2
 
 
@@ -276,10 +276,10 @@ struct Matern32Composable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var lengthscale = params_ptr[0]
         var outputscale = params_ptr[1]
@@ -293,10 +293,10 @@ struct Matern32Composable(ComposableKernel):
         return outputscale * (Float32(1.0) + sqrt3_r) * math_exp(-sqrt3_r)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var lengthscale = params_ptr[0]
@@ -318,10 +318,10 @@ struct Matern32Composable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var lengthscale = params_ptr[0]
@@ -337,7 +337,7 @@ struct Matern32Composable(ComposableKernel):
         grads_out[1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 2
 
 
@@ -356,10 +356,10 @@ struct Matern52Composable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var lengthscale = params_ptr[0]
         var outputscale = params_ptr[1]
@@ -373,10 +373,10 @@ struct Matern52Composable(ComposableKernel):
         return outputscale * (Float32(1.0) + sqrt5_r + Float32(1.6666667) * r * r) * math_exp(-sqrt5_r)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var lengthscale = params_ptr[0]
@@ -399,10 +399,10 @@ struct Matern52Composable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var lengthscale = params_ptr[0]
@@ -419,7 +419,7 @@ struct Matern52Composable(ComposableKernel):
         grads_out[1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 2
 
 
@@ -442,10 +442,10 @@ struct PeriodicComposable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         alias EPS = Float32(1e-6)
         var lengthscale = max(params_ptr[0], EPS)
@@ -464,10 +464,10 @@ struct PeriodicComposable(ComposableKernel):
         return outputscale * math_exp(exp_arg)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         alias EPS = Float32(1e-6)
@@ -498,10 +498,10 @@ struct PeriodicComposable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         alias EPS = Float32(1e-6)
@@ -527,7 +527,7 @@ struct PeriodicComposable(ComposableKernel):
         grads_out[2] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 3
 
 
@@ -553,10 +553,10 @@ struct LinearComposable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var variance = params_ptr[0]
         var outputscale = params_ptr[1]
@@ -565,10 +565,10 @@ struct LinearComposable(ComposableKernel):
         return outputscale * variance * dot
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var variance = params_ptr[0]
@@ -583,10 +583,10 @@ struct LinearComposable(ComposableKernel):
             return variance * dot
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var variance = params_ptr[0]
@@ -596,7 +596,7 @@ struct LinearComposable(ComposableKernel):
         grads_out[1] = variance * dot
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 2
 
 
@@ -616,17 +616,17 @@ struct LinearComposableARD[D: Int](ComposableKernel):
     weights that control the relevance of each input dimension.
     
     Gradients:
-    - param_idx < D:  dk/dv_d = outputscale * x_d * x'_d
-    - param_idx == D:  dk/d(os) = k / os
+    - param_idx < Self.D:  dk/dv_d = outputscale * x_d * x'_d
+    - param_idx == Self.D:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var weighted_dot = Float32(0.0)
         @parameter
         for d in range(DIM):
@@ -634,15 +634,15 @@ struct LinearComposableARD[D: Int](ComposableKernel):
         return outputscale * weighted_dot
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dv_d = outputscale * x_d * x'_d
             return outputscale * x_i[param_idx] * x_j[param_idx]
         else:
@@ -654,25 +654,25 @@ struct LinearComposableARD[D: Int](ComposableKernel):
             return weighted_dot
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute weighted dot once, write all D+1 gradients."""
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var weighted_dot = Float32(0.0)
         @parameter
         for d in range(DIM):
             var prod = x_i[d] * x_j[d]
             grads_out[d] = outputscale * prod
             weighted_dot += params_ptr[d] * prod
-        grads_out[D] = weighted_dot
+        grads_out[Self.D] = weighted_dot
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 1
+    def num_params() -> Int:
+        return Self.D + 1
 
 
 # =============================================================================
@@ -698,10 +698,10 @@ struct PolynomialComposable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var degree = params_ptr[0]
         var offset = params_ptr[1]
@@ -715,10 +715,10 @@ struct PolynomialComposable(ComposableKernel):
         return outputscale * (base ** degree)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var degree = params_ptr[0]
@@ -743,10 +743,10 @@ struct PolynomialComposable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var degree = params_ptr[0]
@@ -762,7 +762,7 @@ struct PolynomialComposable(ComposableKernel):
         grads_out[2] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 3
 
 
@@ -779,21 +779,21 @@ struct PolynomialComposableARD[D: Int](ComposableKernel):
     with large lengthscales are effectively ignored.
     
     Gradients:
-    - param_idx < D:    dk/dl_d = os * degree * base^(d-1) * (-2 * x_d * x'_d / l_d^3)
-    - param_idx == D:   dk/d(degree) = k * log(base)
-    - param_idx == D+1: dk/d(offset) = os * degree * base^(d-1)
-    - param_idx == D+2: dk/d(outputscale) = base^degree
+    - param_idx < Self.D:    dk/dl_d = os * degree * base^(d-1) * (-2 * x_d * x'_d / l_d^3)
+    - param_idx == Self.D:   dk/d(degree) = k * log(base)
+    - param_idx == Self.D+1: dk/d(offset) = os * degree * base^(d-1)
+    - param_idx == Self.D+2: dk/d(outputscale) = base^degree
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var degree = params_ptr[D]
-        var offset = params_ptr[D + 1]
-        var outputscale = params_ptr[D + 2]
+        var degree = params_ptr[Self.D]
+        var offset = params_ptr[Self.D + 1]
+        var outputscale = params_ptr[Self.D + 2]
         var weighted_dot = Float32(0.0)
         @parameter
         for d in range(DIM):
@@ -805,15 +805,15 @@ struct PolynomialComposableARD[D: Int](ComposableKernel):
         return outputscale * (base ** degree)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var degree = params_ptr[D]
-        var offset = params_ptr[D + 1]
-        var outputscale = params_ptr[D + 2]
+        var degree = params_ptr[Self.D]
+        var offset = params_ptr[Self.D + 1]
+        var outputscale = params_ptr[Self.D + 2]
         var weighted_dot = Float32(0.0)
         @parameter
         for d in range(DIM):
@@ -823,15 +823,15 @@ struct PolynomialComposableARD[D: Int](ComposableKernel):
         if base < Float32(1e-10):
             base = Float32(1e-10)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = os * degree * base^(d-1) * (-2 * x_d * x'_d / l_d^3)
             var l_d = params_ptr[param_idx]
             var prod = x_i[param_idx] * x_j[param_idx]
             return outputscale * degree * (base ** (degree - Float32(1.0))) * (Float32(-2.0) * prod / (l_d * l_d * l_d))
-        elif param_idx == D:
+        elif param_idx == Self.D:
             # dk/d(degree) = k * log(base)
             return outputscale * (base ** degree) * log(base)
-        elif param_idx == D + 1:
+        elif param_idx == Self.D + 1:
             # dk/d(offset) = os * degree * base^(d-1)
             return outputscale * degree * (base ** (degree - Float32(1.0)))
         else:
@@ -839,16 +839,16 @@ struct PolynomialComposableARD[D: Int](ComposableKernel):
             return base ** degree
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute weighted dot and base once, write all D+3 gradients."""
-        var degree = params_ptr[D]
-        var offset = params_ptr[D + 1]
-        var outputscale = params_ptr[D + 2]
+        var degree = params_ptr[Self.D]
+        var offset = params_ptr[Self.D + 1]
+        var outputscale = params_ptr[Self.D + 2]
         var weighted_dot = Float32(0.0)
         @parameter
         for d in range(DIM):
@@ -869,15 +869,15 @@ struct PolynomialComposableARD[D: Int](ComposableKernel):
             grads_out[d] = os_deg_bpd * (Float32(-2.0) * prod / (l_d * l_d * l_d))
         
         # Degree gradient: dk/d(degree) = k * log(base)
-        grads_out[D] = k_val * log(base)
+        grads_out[Self.D] = k_val * log(base)
         # Offset gradient: dk/d(offset) = os * degree * base^(d-1)
-        grads_out[D + 1] = os_deg_bpd
+        grads_out[Self.D + 1] = os_deg_bpd
         # Outputscale gradient: dk/d(os) = base^degree
-        grads_out[D + 2] = base_pow_dm1 * base
+        grads_out[Self.D + 2] = base_pow_dm1 * base
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 3
+    def num_params() -> Int:
+        return Self.D + 3
 
 
 # =============================================================================
@@ -899,10 +899,10 @@ struct RQComposable(ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var lengthscale = params_ptr[0]
         var alpha = params_ptr[1]
@@ -916,10 +916,10 @@ struct RQComposable(ComposableKernel):
         return outputscale * (base ** (-alpha))
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var lengthscale = params_ptr[0]
@@ -945,10 +945,10 @@ struct RQComposable(ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var lengthscale = params_ptr[0]
@@ -964,7 +964,7 @@ struct RQComposable(ComposableKernel):
         grads_out[2] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return 3
 
 
@@ -981,20 +981,20 @@ struct SumKernel[K1: ComposableKernel, K2: ComposableKernel](ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var k1_val = K1.evaluate[DIM](x_i, x_j, params_ptr)
-        var k2_val = K2.evaluate[DIM](x_i, x_j, params_ptr + K1.num_params())
+        var k1_val = Self.K1.evaluate[DIM](x_i, x_j, params_ptr)
+        var k2_val = Self.K2.evaluate[DIM](x_i, x_j, params_ptr + Self.K1.num_params())
         return k1_val + k2_val
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         if param_idx < K1.num_params():
@@ -1003,10 +1003,10 @@ struct SumKernel[K1: ComposableKernel, K2: ComposableKernel](ComposableKernel):
             return K2.gradient[DIM](x_i, x_j, params_ptr + K1.num_params(), param_idx - K1.num_params())
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         # Delegate to sub-kernels at their respective offsets
@@ -1014,7 +1014,7 @@ struct SumKernel[K1: ComposableKernel, K2: ComposableKernel](ComposableKernel):
         K2.all_gradients[DIM](x_i, x_j, params_ptr + K1.num_params(), grads_out + K1.num_params())
     
     @staticmethod
-    fn num_params() -> Int:
+    def num_params() -> Int:
         return K1.num_params() + K2.num_params()
 
 
@@ -1033,58 +1033,58 @@ struct ProductKernel[K1: ComposableKernel, K2: ComposableKernel](ComposableKerne
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var k1_val = K1.evaluate[DIM](x_i, x_j, params_ptr)
-        var k2_val = K2.evaluate[DIM](x_i, x_j, params_ptr + K1.num_params())
+        var k1_val = Self.K1.evaluate[DIM](x_i, x_j, params_ptr)
+        var k2_val = Self.K2.evaluate[DIM](x_i, x_j, params_ptr + Self.K1.num_params())
         return k1_val * k2_val
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var k1_val = K1.evaluate[DIM](x_i, x_j, params_ptr)
         var k2_val = K2.evaluate[DIM](x_i, x_j, params_ptr + K1.num_params())
         
-        if param_idx < K1.num_params():
+        if param_idx < Self.K1.num_params():
             # Product rule: k2 * dk1/dtheta
-            var dk1 = K1.gradient[DIM](x_i, x_j, params_ptr, param_idx)
+            var dk1 = Self.K1.gradient[DIM](x_i, x_j, params_ptr, param_idx)
             return k2_val * dk1
         else:
             # Product rule: k1 * dk2/dtheta
-            var dk2 = K2.gradient[DIM](x_i, x_j, params_ptr + K1.num_params(), param_idx - K1.num_params())
+            var dk2 = Self.K2.gradient[DIM](x_i, x_j, params_ptr + Self.K1.num_params(), param_idx - Self.K1.num_params())
             return k1_val * dk2
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         # Product rule: d(k1*k2)/dtheta = k2*dk1/dtheta (K1 params) or k1*dk2/dtheta (K2 params)
-        var k1_val = K1.evaluate[DIM](x_i, x_j, params_ptr)
-        var k2_val = K2.evaluate[DIM](x_i, x_j, params_ptr + K1.num_params())
+        var k1_val = Self.K1.evaluate[DIM](x_i, x_j, params_ptr)
+        var k2_val = Self.K2.evaluate[DIM](x_i, x_j, params_ptr + Self.K1.num_params())
         
         # Get all K1 gradients, then scale by k2
-        K1.all_gradients[DIM](x_i, x_j, params_ptr, grads_out)
-        for p in range(K1.num_params()):
+        Self.K1.all_gradients[DIM](x_i, x_j, params_ptr, grads_out)
+        for p in range(Self.K1.num_params()):
             grads_out[p] = grads_out[p] * k2_val
         
         # Get all K2 gradients, then scale by k1
-        K2.all_gradients[DIM](x_i, x_j, params_ptr + K1.num_params(), grads_out + K1.num_params())
-        for p in range(K2.num_params()):
-            (grads_out + K1.num_params())[p] = (grads_out + K1.num_params())[p] * k1_val
+        Self.K2.all_gradients[DIM](x_i, x_j, params_ptr + Self.K1.num_params(), grads_out + Self.K1.num_params())
+        for p in range(Self.K2.num_params()):
+            (grads_out + Self.K1.num_params())[p] = (grads_out + Self.K1.num_params())[p] * k1_val
     
     @staticmethod
-    fn num_params() -> Int:
-        return K1.num_params() + K2.num_params()
+    def num_params() -> Int:
+        return Self.K1.num_params() + Self.K2.num_params()
 
 
 # =============================================================================
@@ -1105,50 +1105,50 @@ struct ScaleKernel[K: ComposableKernel](ComposableKernel):
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         var scale = params_ptr[0]
-        var k_base = K.evaluate[DIM](x_i, x_j, params_ptr + 1)
+        var k_base = Self.K.evaluate[DIM](x_i, x_j, params_ptr + 1)
         return scale * k_base
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         var scale = params_ptr[0]
         
         if param_idx == 0:
             # dk/d(scale) = k_base
-            return K.evaluate[DIM](x_i, x_j, params_ptr + 1)
+            return Self.K.evaluate[DIM](x_i, x_j, params_ptr + 1)
         else:
             # dk/dtheta = scale * dk_base/dtheta
-            var dk_base = K.gradient[DIM](x_i, x_j, params_ptr + 1, param_idx - 1)
+            var dk_base = Self.K.gradient[DIM](x_i, x_j, params_ptr + 1, param_idx - 1)
             return scale * dk_base
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         var scale = params_ptr[0]
         # dk/d(scale) = k_base
-        grads_out[0] = K.evaluate[DIM](x_i, x_j, params_ptr + 1)
+        grads_out[0] = Self.K.evaluate[DIM](x_i, x_j, params_ptr + 1)
         # dk/dtheta = scale * dk_base/dtheta
-        K.all_gradients[DIM](x_i, x_j, params_ptr + 1, grads_out + 1)
-        for p in range(K.num_params()):
+        Self.K.all_gradients[DIM](x_i, x_j, params_ptr + 1, grads_out + 1)
+        for p in range(Self.K.num_params()):
             (grads_out + 1)[p] = (grads_out + 1)[p] * scale
     
     @staticmethod
-    fn num_params() -> Int:
-        return 1 + K.num_params()
+    def num_params() -> Int:
+        return 1 + Self.K.num_params()
 
 
 # =============================================================================
@@ -1172,52 +1172,52 @@ struct DimSliceKernel[K: ComposableKernel, START: Int, END: Int](ComposableKerne
     alias SLICE_DIM = END - START
 
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
-        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
+        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
+        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
         @parameter
         for d in range(Self.SLICE_DIM):
-            x_i_slice[d] = x_i[START + d]
-            x_j_slice[d] = x_j[START + d]
-        return K.evaluate[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr)
+            x_i_slice[d] = x_i[Self.START + d]
+            x_j_slice[d] = x_j[Self.START + d]
+        return Self.K.evaluate[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr)
 
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
-        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
+        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
+        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
         @parameter
         for d in range(Self.SLICE_DIM):
-            x_i_slice[d] = x_i[START + d]
-            x_j_slice[d] = x_j[START + d]
-        return K.gradient[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr, param_idx)
+            x_i_slice[d] = x_i[Self.START + d]
+            x_j_slice[d] = x_j[Self.START + d]
+        return Self.K.gradient[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr, param_idx)
 
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
-        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
-        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](unsafe_uninitialized=True)
+        var x_i_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
+        var x_j_slice = InlineArray[Float32, Self.SLICE_DIM](uninitialized=True)
         @parameter
         for d in range(Self.SLICE_DIM):
-            x_i_slice[d] = x_i[START + d]
-            x_j_slice[d] = x_j[START + d]
-        K.all_gradients[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr, grads_out)
+            x_i_slice[d] = x_i[Self.START + d]
+            x_j_slice[d] = x_j[Self.START + d]
+        Self.K.all_gradients[Self.SLICE_DIM](x_i_slice, x_j_slice, params_ptr, grads_out)
 
     @staticmethod
-    fn num_params() -> Int:
-        return K.num_params()
+    def num_params() -> Int:
+        return Self.K.num_params()
 
 
 # =============================================================================
@@ -1231,10 +1231,10 @@ struct DimSliceKernel[K: ComposableKernel, START: Int, END: Int](ComposableKerne
 
 # Helper: Compute weighted squared distance for ARD kernels
 @always_inline
-fn compute_ard_dist_sq[DIM: Int](
+def compute_ard_dist_sq[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
-    params_ptr: UnsafePointer[Float32],  # per-dim lengthscales at [0..DIM-1]
+    params_ptr: UnsafePointer[Float32, MutAnyOrigin],  # per-dim lengthscales at [0..DIM-1]
 ) -> Float32:
     """Compute Σ_d (x_i[d] - x_j[d])^2 / l_d^2."""
     var dist_sq = Float32(0.0)
@@ -1248,10 +1248,10 @@ fn compute_ard_dist_sq[DIM: Int](
 
 # Helper: Compute weighted Euclidean distance for ARD kernels
 @always_inline
-fn compute_ard_dist[DIM: Int](
+def compute_ard_dist[DIM: Int](
     x_i: InlineArray[Float32, DIM],
     x_j: InlineArray[Float32, DIM],
-    params_ptr: UnsafePointer[Float32],
+    params_ptr: UnsafePointer[Float32, MutAnyOrigin],
 ) -> Float32:
     """Compute sqrt(Σ_d (x_i[d] - x_j[d])^2 / l_d^2)."""
     var d_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
@@ -1268,32 +1268,32 @@ struct RBFComposableARD[D: Int](ComposableKernel):
     num_params() = D + 1
     
     Gradients:
-    - param_idx < D:  dk/dl_d = k * (x_d - x'_d)^2 / l_d^3
-    - param_idx == D:  dk/d(os) = k / os
+    - param_idx < Self.D:  dk/dl_d = k * (x_d - x'_d)^2 / l_d^3
+    - param_idx == Self.D:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         return outputscale * math_exp(Float32(-0.5) * ard_dist_sq)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         var k_val = outputscale * math_exp(Float32(-0.5) * ard_dist_sq)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = k * (x_d - x'_d)^2 / l_d^3
             var diff = x_i[param_idx] - x_j[param_idx]
             var l_d = params_ptr[param_idx]
@@ -1303,14 +1303,14 @@ struct RBFComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute ard_dist_sq and k_val once, write all D+1 gradients."""
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         var k_val = outputscale * math_exp(Float32(-0.5) * ard_dist_sq)
         @parameter
@@ -1318,11 +1318,11 @@ struct RBFComposableARD[D: Int](ComposableKernel):
             var diff = x_i[d] - x_j[d]
             var l_d = params_ptr[d]
             grads_out[d] = k_val * (diff * diff) / (l_d * l_d * l_d)
-        grads_out[D] = k_val / outputscale
+        grads_out[Self.D] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 1
+    def num_params() -> Int:
+        return Self.D + 1
 
 
 struct Matern12ComposableARD[D: Int](ComposableKernel):
@@ -1335,32 +1335,32 @@ struct Matern12ComposableARD[D: Int](ComposableKernel):
     num_params() = D + 1
     
     Gradients:
-    - param_idx < D:  dk/dl_d = k * (x_d - x'_d)^2 / (l_d^3 * r_ard)
-    - param_idx == D:  dk/d(os) = k / os
+    - param_idx < Self.D:  dk/dl_d = k * (x_d - x'_d)^2 / (l_d^3 * r_ard)
+    - param_idx == Self.D:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         return outputscale * math_exp(-r)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var k_val = outputscale * math_exp(-r)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = k * (x_d - x'_d)^2 / (l_d^3 * r)
             var diff = x_i[param_idx] - x_j[param_idx]
             var l_d = params_ptr[param_idx]
@@ -1371,14 +1371,14 @@ struct Matern12ComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute r and k_val once, write all D+1 gradients."""
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var k_val = outputscale * math_exp(-r)
         var eps = Float32(1e-10)
@@ -1388,11 +1388,11 @@ struct Matern12ComposableARD[D: Int](ComposableKernel):
             var diff = x_i[d] - x_j[d]
             var l_d = params_ptr[d]
             grads_out[d] = k_val * (diff * diff) / (l_d * l_d * l_d * safe_r)
-        grads_out[D] = k_val / outputscale
+        grads_out[Self.D] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 1
+    def num_params() -> Int:
+        return Self.D + 1
 
 
 struct Matern32ComposableARD[D: Int](ComposableKernel):
@@ -1405,34 +1405,34 @@ struct Matern32ComposableARD[D: Int](ComposableKernel):
     num_params() = D + 1
     
     Gradients:
-    - param_idx < D:  dk/dl_d = os * 3 * (x_d - x'_d)^2 / (l_d^3) * exp(-sqrt(3)*r) / r
-    - param_idx == D:  dk/d(os) = k / os
+    - param_idx < Self.D:  dk/dl_d = os * 3 * (x_d - x'_d)^2 / (l_d^3) * exp(-sqrt(3)*r) / r
+    - param_idx == Self.D:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt3_r = SQRT3 * r
         return outputscale * (Float32(1.0) + sqrt3_r) * math_exp(-sqrt3_r)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt3_r = SQRT3 * r
         var k_val = outputscale * (Float32(1.0) + sqrt3_r) * math_exp(-sqrt3_r)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = os * 3 * (x_d-x'd)^2 / l_d^3 * exp(-sqrt3*r)
             # (chain rule: dk/dr * dr/dl_d, the r factors cancel for Matern 3/2)
             var diff = x_i[param_idx] - x_j[param_idx]
@@ -1442,14 +1442,14 @@ struct Matern32ComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute r, exp, k_val once, write all D+1 gradients."""
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt3_r = SQRT3 * r
         var exp_val = math_exp(-sqrt3_r)
@@ -1460,11 +1460,11 @@ struct Matern32ComposableARD[D: Int](ComposableKernel):
             var diff = x_i[d] - x_j[d]
             var l_d = params_ptr[d]
             grads_out[d] = coeff * (diff * diff) / (l_d * l_d * l_d)
-        grads_out[D] = k_val / outputscale
+        grads_out[Self.D] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 1
+    def num_params() -> Int:
+        return Self.D + 1
 
 
 struct Matern52ComposableARD[D: Int](ComposableKernel):
@@ -1477,34 +1477,34 @@ struct Matern52ComposableARD[D: Int](ComposableKernel):
     num_params() = D + 1
     
     Gradients:
-    - param_idx < D:  dk/dl_d = os * (5/3) * (x_d-x'd)^2 / (l_d^3) * (1+sqrt5*r) * exp(-sqrt5*r) / r
-    - param_idx == D:  dk/d(os) = k / os
+    - param_idx < Self.D:  dk/dl_d = os * (5/3) * (x_d-x'd)^2 / (l_d^3) * (1+sqrt5*r) * exp(-sqrt5*r) / r
+    - param_idx == Self.D:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt5_r = SQRT5 * r
         return outputscale * (Float32(1.0) + sqrt5_r + Float32(1.6666667) * r * r) * math_exp(-sqrt5_r)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt5_r = SQRT5 * r
         var k_val = outputscale * (Float32(1.0) + sqrt5_r + Float32(1.6666667) * r * r) * math_exp(-sqrt5_r)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = os * 5/3 * (x_d-x'd)^2 / l_d^3 * (1+sqrt5*r) * exp(-sqrt5*r)
             # (chain rule: dk/dr * dr/dl_d, the r factors cancel for Matern 5/2)
             var diff = x_i[param_idx] - x_j[param_idx]
@@ -1514,14 +1514,14 @@ struct Matern52ComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute r, exp, k_val once, write all D+1 gradients."""
-        var outputscale = params_ptr[D]
+        var outputscale = params_ptr[Self.D]
         var r = compute_ard_dist[DIM](x_i, x_j, params_ptr)
         var sqrt5_r = SQRT5 * r
         var exp_val = math_exp(-sqrt5_r)
@@ -1532,11 +1532,11 @@ struct Matern52ComposableARD[D: Int](ComposableKernel):
             var diff = x_i[d] - x_j[d]
             var l_d = params_ptr[d]
             grads_out[d] = coeff * (diff * diff) / (l_d * l_d * l_d)
-        grads_out[D] = k_val / outputscale
+        grads_out[Self.D] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 1
+    def num_params() -> Int:
+        return Self.D + 1
 
 
 struct PeriodicComposableARD[D: Int](ComposableKernel):
@@ -1550,20 +1550,20 @@ struct PeriodicComposableARD[D: Int](ComposableKernel):
     num_params() = D + 2
     
     Gradients:
-    - param_idx < D:     dk/dl_d = k * 2 * sin²(π*diff_d/p) / l_d²
-    - param_idx == D:    dk/d(period)
-    - param_idx == D+1:  dk/d(os) = k / os
+    - param_idx < Self.D:     dk/dl_d = k * 2 * sin²(π*diff_d/p) / l_d²
+    - param_idx == Self.D:    dk/d(period)
+    - param_idx == Self.D+1:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
         alias EPS = Float32(1e-6)
-        var period = max(params_ptr[D], EPS)
-        var outputscale = params_ptr[D + 1]
+        var period = max(params_ptr[Self.D], EPS)
+        var outputscale = params_ptr[Self.D + 1]
         
         var exp_arg = Float32(0.0)
         @parameter
@@ -1576,21 +1576,21 @@ struct PeriodicComposableARD[D: Int](ComposableKernel):
         return outputscale * math_exp(Float32(-2.0) * exp_arg)
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
         alias EPS = Float32(1e-6)
-        var period = max(params_ptr[D], EPS)
-        var outputscale = params_ptr[D + 1]
+        var period = max(params_ptr[Self.D], EPS)
+        var outputscale = params_ptr[Self.D + 1]
         
         # Precompute per-dimension sin values and exp_arg
         var exp_arg = Float32(0.0)
-        var sin_vals: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](unsafe_uninitialized=True)
-        var cos_vals: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](unsafe_uninitialized=True)
-        var diffs: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](unsafe_uninitialized=True)
+        var sin_vals: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](uninitialized=True)
+        var cos_vals: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](uninitialized=True)
+        var diffs: InlineArray[Float32, DIM] = InlineArray[Float32, DIM](uninitialized=True)
         
         @parameter
         for d in range(DIM):
@@ -1603,11 +1603,11 @@ struct PeriodicComposableARD[D: Int](ComposableKernel):
         
         var k_val = outputscale * math_exp(Float32(-2.0) * exp_arg)
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = k * 2 * sin²(π*diff_d/p) / l_d²
             var l_d = max(params_ptr[param_idx], EPS)
             return k_val * Float32(2.0) * sin_vals[param_idx] * sin_vals[param_idx] / (l_d * l_d)
-        elif param_idx == D:
+        elif param_idx == Self.D:
             # dk/d(period) = k * (4π / (period²)) * Σ_d diff_d * sin_d * cos_d / l_d
             var deriv = Float32(0.0)
             @parameter
@@ -1619,16 +1619,16 @@ struct PeriodicComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute sin/cos/exp once, write all D+2 gradients."""
         alias EPS = Float32(1e-6)
-        var period = max(params_ptr[D], EPS)
-        var outputscale = params_ptr[D + 1]
+        var period = max(params_ptr[Self.D], EPS)
+        var outputscale = params_ptr[Self.D + 1]
         
         var exp_arg = Float32(0.0)
         var period_deriv = Float32(0.0)
@@ -1654,13 +1654,13 @@ struct PeriodicComposableARD[D: Int](ComposableKernel):
             grads_out[d] = grads_out[d] * k_val
         
         # Period gradient
-        grads_out[D] = k_val * Float32(4.0) * PI * period_deriv / (period * period)
+        grads_out[Self.D] = k_val * Float32(4.0) * PI * period_deriv / (period * period)
         # Outputscale gradient
-        grads_out[D + 1] = k_val / outputscale
+        grads_out[Self.D + 1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 2
+    def num_params() -> Int:
+        return Self.D + 2
 
 
 struct RQComposableARD[D: Int](ComposableKernel):
@@ -1673,39 +1673,39 @@ struct RQComposableARD[D: Int](ComposableKernel):
     num_params() = D + 2
     
     Gradients:
-    - param_idx < D:     dk/dl_d = k * (x_d-x'd)^2 / (l_d^3 * base)
-    - param_idx == D:    dk/d(alpha) = k * (r_ard²/(2*alpha*base) - log(base))
-    - param_idx == D+1:  dk/d(os) = k / os
+    - param_idx < Self.D:     dk/dl_d = k * (x_d-x'd)^2 / (l_d^3 * base)
+    - param_idx == Self.D:    dk/d(alpha) = k * (r_ard²/(2*alpha*base) - log(base))
+    - param_idx == Self.D+1:  dk/d(os) = k / os
     """
     
     @staticmethod
-    fn evaluate[DIM: Int](
+    def evaluate[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
     ) -> Float32:
-        var alpha = params_ptr[D]
-        var outputscale = params_ptr[D + 1]
+        var alpha = params_ptr[Self.D]
+        var outputscale = params_ptr[Self.D + 1]
         
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         var base = Float32(1.0) + ard_dist_sq / (Float32(2.0) * alpha)
         return outputscale * (base ** (-alpha))
     
     @staticmethod
-    fn gradient[DIM: Int](
+    def gradient[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         param_idx: Int,
     ) -> Float32:
-        var alpha = params_ptr[D]
-        var outputscale = params_ptr[D + 1]
+        var alpha = params_ptr[Self.D]
+        var outputscale = params_ptr[Self.D + 1]
         
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         var base = Float32(1.0) + ard_dist_sq / (Float32(2.0) * alpha)
         var k_val = outputscale * (base ** (-alpha))
         
-        if param_idx < D:
+        if param_idx < Self.D:
             # dk/dl_d = k * alpha * (x_d-x'd)^2 / (l_d^3 * base * alpha) 
             #         = k * (x_d-x'd)^2 / (l_d^3 * base)
             # Actually: chain rule gives dk/dl_d = k * alpha * 2*(x_d-x'd)^2 / (2*alpha*l_d^3*base)
@@ -1713,7 +1713,7 @@ struct RQComposableARD[D: Int](ComposableKernel):
             var diff = x_i[param_idx] - x_j[param_idx]
             var l_d = params_ptr[param_idx]
             return k_val * (diff * diff) / (l_d * l_d * l_d * base)
-        elif param_idx == D:
+        elif param_idx == Self.D:
             # dk/d(alpha) = k * (ard_dist_sq/(2*alpha*base) - log(base))
             var term1 = ard_dist_sq / (Float32(2.0) * alpha * base)
             var term2 = log(base)
@@ -1722,15 +1722,15 @@ struct RQComposableARD[D: Int](ComposableKernel):
             return k_val / outputscale
     
     @staticmethod
-    fn all_gradients[DIM: Int](
+    def all_gradients[DIM: Int](
         x_i: InlineArray[Float32, DIM],
         x_j: InlineArray[Float32, DIM],
-        params_ptr: UnsafePointer[Float32],
+        params_ptr: UnsafePointer[Float32, MutAnyOrigin],
         grads_out: UnsafePointer[Float32, MutAnyOrigin],
     ) -> None:
         """Fused: compute ard_dist_sq, base, k_val once, write all D+2 gradients."""
-        var alpha = params_ptr[D]
-        var outputscale = params_ptr[D + 1]
+        var alpha = params_ptr[Self.D]
+        var outputscale = params_ptr[Self.D + 1]
         var ard_dist_sq = compute_ard_dist_sq[DIM](x_i, x_j, params_ptr)
         var base = Float32(1.0) + ard_dist_sq / (Float32(2.0) * alpha)
         var k_val = outputscale * (base ** (-alpha))
@@ -1743,13 +1743,13 @@ struct RQComposableARD[D: Int](ComposableKernel):
         
         # Alpha gradient
         var inv_2alpha = Float32(1.0) / (Float32(2.0) * alpha)
-        grads_out[D] = k_val * (ard_dist_sq * inv_2alpha / base - log(base))
+        grads_out[Self.D] = k_val * (ard_dist_sq * inv_2alpha / base - log(base))
         # Outputscale gradient
-        grads_out[D + 1] = k_val / outputscale
+        grads_out[Self.D + 1] = k_val / outputscale
     
     @staticmethod
-    fn num_params() -> Int:
-        return D + 2
+    def num_params() -> Int:
+        return Self.D + 2
 
 
 # =============================================================================

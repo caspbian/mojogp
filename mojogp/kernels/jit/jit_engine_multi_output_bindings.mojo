@@ -1,6 +1,6 @@
-from python import PythonObject, Python
-from gpu.host import DeviceContext, DeviceBuffer
-from math import isnan, isinf
+from std.python import PythonObject, Python
+from std.gpu.host import DeviceContext, DeviceBuffer
+from std.math import isnan, isinf
 
 from kernels.jit.erased_provider import (
     ErasedJITProvider,
@@ -54,7 +54,7 @@ from kernels.jit.jit_engine_binding_helpers import (
 )
 
 
-fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Train multi-output GP with Kronecker/ICM structure.
 
     Args (from Python):
@@ -94,7 +94,7 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
     var noise_per_task_np = args[4]
     var init_outputscale = py_to_f32(args[5])
     var mean_per_task_np = args[6]
-    var num_tasks = Int(args[7].__int__())
+    var num_tasks = Int(py=args[7])
 
     var max_iterations = 100
     var learning_rate = Float32(0.05)
@@ -106,22 +106,22 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
     var precond_rank = 15
     var early_stop_patience = 15
     var early_stop_tol = Float32(1e-4)
-    max_iterations = Int(args[8].__int__())
+    max_iterations = Int(py=args[8])
     learning_rate = py_to_f32(args[9])
-    task_rank = Int(args[10].__int__())
-    verbose = Bool(args[11].__bool__())
-    num_probes = Int(args[12].__int__())
-    max_cg_iter = Int(args[13].__int__())
+    task_rank = Int(py=args[10])
+    verbose = Bool(py=args[11])
+    num_probes = Int(py=args[12])
+    max_cg_iter = Int(py=args[13])
     cg_tol = py_to_f32(args[14])
-    precond_rank = Int(args[15].__int__())
-    var precond_method = Int(args[16].__int__())
+    precond_rank = Int(py=args[15])
+    var precond_method = Int(py=args[16])
     var precond_rebuild_threshold = py_to_f32(args[17])
-    var max_tridiag_iter = Int(args[18].__int__())
-    early_stop_patience = Int(args[19].__int__())
+    var max_tridiag_iter = Int(py=args[18])
+    early_stop_patience = Int(py=args[19])
     early_stop_tol = py_to_f32(args[20])
     var use_cosine_lr = False
     if len(args) >= 22:
-        use_cosine_lr = Bool(args[21].__bool__())
+        use_cosine_lr = Bool(py=args[21])
     var progress_callback: PythonObject = None
     var progress_interval = 1
     var progress_enabled = False
@@ -129,26 +129,26 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
         progress_callback = args[23]
         progress_enabled = True
     if len(args) > 24:
-        progress_interval = Int(args[24].__int__())
+        progress_interval = Int(py=args[24])
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n = Int(info["n"].__int__())
-    var num_gradient_params = Int(info["num_gradient_params"].__int__())
-    var supports_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var supports_ls_os = Bool(info["supports_fused_ls_os"].__bool__())
-    var supports_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n = Int(py=info["n"])
+    var num_gradient_params = Int(py=info["num_gradient_params"])
+    var supports_fused = Bool(py=info["supports_fused_gradient"])
+    var supports_ls_os = Bool(py=info["supports_fused_ls_os"])
+    var supports_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
 
-    var fwd_ptr = Int(info["forward_matvec"].__int__())
-    var grad_ptr = Int(info["gradient_matvec"].__int__())
-    var fused_ptr = Int(info["fused_gradient_matvec"].__int__())
-    var lsos_ptr = Int(info["fused_ls_os_gradient_matvec"].__int__())
-    var threep_ptr = Int(info["fused_3param_gradient_matvec"].__int__())
-    var diag_ptr = Int(info["extract_diagonal"].__int__())
-    var updp_ptr = Int(info["update_params"].__int__())
-    var updn_ptr = Int(info["update_noise"].__int__())
-    var get_noise_ptr = Int(info["get_noise"].__int__())
-    var get_diag_val_ptr = Int(info["get_diagonal_value"].__int__())
+    var fwd_ptr = Int(py=info["forward_matvec"])
+    var grad_ptr = Int(py=info["gradient_matvec"])
+    var fused_ptr = Int(py=info["fused_gradient_matvec"])
+    var lsos_ptr = Int(py=info["fused_ls_os_gradient_matvec"])
+    var threep_ptr = Int(py=info["fused_3param_gradient_matvec"])
+    var diag_ptr = Int(py=info["extract_diagonal"])
+    var updp_ptr = Int(py=info["update_params"])
+    var updn_ptr = Int(py=info["update_noise"])
+    var get_noise_ptr = Int(py=info["get_noise"])
+    var get_diag_val_ptr = Int(py=info["get_diagonal_value"])
 
     var ctx = DeviceContext()
     var base_provider = ErasedJITProvider(
@@ -171,8 +171,8 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
         cross_matvec=get_noop_cross(),
         extract_diagonal_test=get_noop_diagtest(),
         has_prediction=False,
-        kronecker_forward_matvec=_cvt_kron_fwd(Int(info["kronecker_forward_matvec"].__int__())) if Bool(info.__contains__("kronecker_forward_matvec")) else get_noop_kron_fwd(),
-            kronecker_gradient_matvec=_cvt_kron_grad(Int(info["kronecker_gradient_matvec"].__int__())) if Bool(info.__contains__("kronecker_gradient_matvec")) else get_noop_kron_grad(),
+        kronecker_forward_matvec=_cvt_kron_fwd(Int(py=info["kronecker_forward_matvec"])) if Bool(info.__contains__("kronecker_forward_matvec")) else get_noop_kron_fwd(),
+            kronecker_gradient_matvec=_cvt_kron_grad(Int(py=info["kronecker_gradient_matvec"])) if Bool(info.__contains__("kronecker_gradient_matvec")) else get_noop_kron_grad(),
             has_kronecker=Bool(info.__contains__("kronecker_forward_matvec")),
     )
 
@@ -193,11 +193,11 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
     var params_host = ctx.enqueue_create_host_buffer[float_dtype](num_gradient_params)
     var trainable_mask = alloc[Bool](max(num_gradient_params, 1))
     ctx.synchronize()
-    if Int(trainable_mask_c.shape[0]) != num_gradient_params:
+    if Int(py=trainable_mask_c.shape[0]) != num_gradient_params:
         raise Error("train_multi_output() trainable mask length does not match provider gradient params")
     bulk_copy_to_host_buffer(params_c, params_host, num_gradient_params)
     for p in range(num_gradient_params):
-        trainable_mask[p] = Bool(trainable_mask_c[p].__bool__())
+        trainable_mask[p] = Bool(py=trainable_mask_c[p])
 
     var noise_host = ctx.enqueue_create_host_buffer[float_dtype](T)
     ctx.synchronize()
@@ -326,7 +326,7 @@ fn train_multi_output_python(py_self: PythonObject, args: PythonObject) raises -
     return out
 
 
-fn predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Predict with Kronecker/ICM multi-output GP using rotated posterior state.
 
     Args:
@@ -358,7 +358,7 @@ fn predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises
     var x_test_np = args[4]
     var params_np = args[5]
     var noise = py_to_f32(args[6])
-    var variance_method = Int(args[7].__int__())
+    var variance_method = Int(py=args[7])
 
     var max_cg_iter = 100
     var cg_tol = Float32(1e-2)
@@ -366,30 +366,30 @@ fn predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises
     var lanczos_rank = 0
     var args_len = len(args)
     if args_len > 8:
-        max_cg_iter = Int(args[8].__int__())
+        max_cg_iter = Int(py=args[8])
     if args_len > 9:
         cg_tol = py_to_f32(args[9])
     if args_len > 10:
-        precond_rank = Int(args[10].__int__())
+        precond_rank = Int(py=args[10])
     if args_len > 11:
-        lanczos_rank = Int(args[11].__int__())
+        lanczos_rank = Int(py=args[11])
 
-    var n = Int(alpha_rotated_np.shape[0])
-    var T = Int(alpha_rotated_np.shape[1])
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
+    var n = Int(py=alpha_rotated_np.shape[0])
+    var T = Int(py=alpha_rotated_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_lsos = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n_prov = Int(py=info["n"])
+    var num_gp = Int(py=info["num_gradient_params"])
+    var sup_fused = Bool(py=info["supports_fused_gradient"])
+    var sup_lsos = Bool(py=info["supports_fused_ls_os"])
+    var sup_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
     var has_cross = Bool(info.__contains__("cross_matvec"))
-    var cross_ptr = Int(info["cross_matvec"].__int__()) if has_cross else 0
+    var cross_ptr = Int(py=info["cross_matvec"]) if has_cross else 0
     var has_diagtest = Bool(info.__contains__("extract_diagonal_test"))
-    var diagtest_ptr = Int(info["extract_diagonal_test"].__int__()) if has_diagtest else 0
+    var diagtest_ptr = Int(py=info["extract_diagonal_test"]) if has_diagtest else 0
     var can_compute_variance = variance_method != PREDICT_MEAN_ONLY and has_diagtest
     var use_materialized = _info_materialization_mode(info) != 0
     lanczos_rank = _resolve_multi_predict_lanczos_rank(
@@ -404,16 +404,16 @@ fn predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises
         supports_fused_gradient=sup_fused,
         supports_fused_ls_os=sup_lsos,
         supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
+        forward_matvec=_cvt_fwd(Int(py=info["forward_matvec"])),
+        gradient_matvec=_cvt_grad(Int(py=info["gradient_matvec"])),
+        fused_gradient_matvec=_cvt_fused(Int(py=info["fused_gradient_matvec"])),
+        fused_ls_os_gradient_matvec=_cvt_lsos(Int(py=info["fused_ls_os_gradient_matvec"])),
+        fused_3param_gradient_matvec=_cvt_3p(Int(py=info["fused_3param_gradient_matvec"])),
+        extract_diagonal=_cvt_diag(Int(py=info["extract_diagonal"])),
+        update_params=_cvt_upd(Int(py=info["update_params"])),
+        update_noise=_cvt_unoise(Int(py=info["update_noise"])),
+        get_noise=_cvt_getf(Int(py=info["get_noise"])),
+        get_diagonal_value=_cvt_getf(Int(py=info["get_diagonal_value"])),
         cross_matvec=_cvt_cross(cross_ptr) if has_cross else get_noop_cross(),
         extract_diagonal_test=_cvt_diagtest(diagtest_ptr) if has_diagtest else get_noop_diagtest(),
         has_prediction=has_cross,
@@ -549,7 +549,7 @@ fn predict_multi_output_python(py_self: PythonObject, args: PythonObject) raises
     return out
 
 
-fn sample_multi_output_pathwise_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def sample_multi_output_pathwise_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Compute one backend correction sample for MultiOutputGP pathwise sampling.
 
     Args:
@@ -578,23 +578,23 @@ fn sample_multi_output_pathwise_python(py_self: PythonObject, args: PythonObject
     var cg_tol = Float32(1e-2)
     var args_len = len(args)
     if args_len > 6:
-        max_cg_iter = Int(args[6].__int__())
+        max_cg_iter = Int(py=args[6])
     if args_len > 7:
         cg_tol = py_to_f32(args[7])
 
-    var n = Int(residual_np.shape[0])
-    var T = Int(residual_np.shape[1])
+    var n = Int(py=residual_np.shape[0])
+    var T = Int(py=residual_np.shape[1])
     var nT = n * T
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_ls_os = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n_prov = Int(py=info["n"])
+    var num_gp = Int(py=info["num_gradient_params"])
+    var sup_fused = Bool(py=info["supports_fused_gradient"])
+    var sup_ls_os = Bool(py=info["supports_fused_ls_os"])
+    var sup_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
     var has_cross = Bool(info.__contains__("cross_matvec"))
     if not has_cross:
         raise Error("sample_multi_output_pathwise() requires cross_matvec support")
@@ -607,21 +607,21 @@ fn sample_multi_output_pathwise_python(py_self: PythonObject, args: PythonObject
         supports_fused_gradient=sup_fused,
         supports_fused_ls_os=sup_ls_os,
         supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
-        cross_matvec=_cvt_cross(Int(info["cross_matvec"].__int__())),
-        extract_diagonal_test=_cvt_diagtest(Int(info["extract_diagonal_test"].__int__())) if Bool(info.__contains__("extract_diagonal_test")) else get_noop_diagtest(),
+        forward_matvec=_cvt_fwd(Int(py=info["forward_matvec"])),
+        gradient_matvec=_cvt_grad(Int(py=info["gradient_matvec"])),
+        fused_gradient_matvec=_cvt_fused(Int(py=info["fused_gradient_matvec"])),
+        fused_ls_os_gradient_matvec=_cvt_lsos(Int(py=info["fused_ls_os_gradient_matvec"])),
+        fused_3param_gradient_matvec=_cvt_3p(Int(py=info["fused_3param_gradient_matvec"])),
+        extract_diagonal=_cvt_diag(Int(py=info["extract_diagonal"])),
+        update_params=_cvt_upd(Int(py=info["update_params"])),
+        update_noise=_cvt_unoise(Int(py=info["update_noise"])),
+        get_noise=_cvt_getf(Int(py=info["get_noise"])),
+        get_diagonal_value=_cvt_getf(Int(py=info["get_diagonal_value"])),
+        cross_matvec=_cvt_cross(Int(py=info["cross_matvec"])),
+        extract_diagonal_test=_cvt_diagtest(Int(py=info["extract_diagonal_test"])) if Bool(info.__contains__("extract_diagonal_test")) else get_noop_diagtest(),
         has_prediction=True,
-        kronecker_forward_matvec=_cvt_kron_fwd(Int(info["kronecker_forward_matvec"].__int__())) if Bool(info.__contains__("kronecker_forward_matvec")) else get_noop_kron_fwd(),
-        kronecker_gradient_matvec=_cvt_kron_grad(Int(info["kronecker_gradient_matvec"].__int__())) if Bool(info.__contains__("kronecker_gradient_matvec")) else get_noop_kron_grad(),
+        kronecker_forward_matvec=_cvt_kron_fwd(Int(py=info["kronecker_forward_matvec"])) if Bool(info.__contains__("kronecker_forward_matvec")) else get_noop_kron_fwd(),
+        kronecker_gradient_matvec=_cvt_kron_grad(Int(py=info["kronecker_gradient_matvec"])) if Bool(info.__contains__("kronecker_gradient_matvec")) else get_noop_kron_grad(),
         has_kronecker=Bool(info.__contains__("kronecker_forward_matvec")),
     )
 
@@ -712,7 +712,7 @@ fn sample_multi_output_pathwise_python(py_self: PythonObject, args: PythonObject
     return out
 
 
-fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Compute one backend correction sample for mixed MultiOutputGP pathwise sampling.
 
     Args:
@@ -750,22 +750,22 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     var cg_tol = Float32(1e-2)
     var method_int = 0
     if len(args) > 10:
-        max_cg_iter = Int(args[10].__int__())
+        max_cg_iter = Int(py=args[10])
     if len(args) > 11:
         cg_tol = py_to_f32(args[11])
     if len(args) > 12:
-        method_int = Int(args[12].__int__())
+        method_int = Int(py=args[12])
 
     if method_int == 2:
         raise Error("method int 2 is not a public MojoGP training route")
     var use_materialized = method_int == 1
 
-    var n = Int(residual_np.shape[0])
-    var T = Int(residual_np.shape[1])
+    var n = Int(py=residual_np.shape[0])
+    var T = Int(py=residual_np.shape[1])
     var nT = n * T
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
-    var num_cat_vars = Int(cat_train_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
+    var num_cat_vars = Int(py=cat_train_np.shape[1])
 
     var ctx = DeviceContext()
 
@@ -773,7 +773,7 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     var ktypes_list = List[Int]()
     for v in range(num_cat_vars):
         var spec = cat_specs_py[v]
-        var levels = Int(spec["levels"].__int__())
+        var levels = Int(py=spec["levels"])
         var ktype_str = String(spec["kernel_type"])
         var ktype = CAT_KERNEL_GD
         if ktype_str == "gd":
@@ -797,7 +797,7 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     ctx.synchronize()
     for v in range(num_cat_vars):
         for i in range(n):
-            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(cat_train_c[i][v].__int__()))
+            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(py=cat_train_c[i][v]))
     if num_cat_vars > 0:
         cat_state.upload_categorical_data(cat_data_host)
 
@@ -809,13 +809,13 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     if total_cat_params > 0:
         cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_ls_os = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n_prov = Int(py=info["n"])
+    var num_gp = Int(py=info["num_gradient_params"])
+    var sup_fused = Bool(py=info["supports_fused_gradient"])
+    var sup_ls_os = Bool(py=info["supports_fused_ls_os"])
+    var sup_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
 
     var provider = ErasedJITProvider(
         provider_ptr=provider_ptr, ctx=ctx, n=n_prov,
@@ -824,27 +824,27 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
         supports_fused_gradient=sup_fused,
         supports_fused_ls_os=sup_ls_os,
         supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
+        forward_matvec=_cvt_fwd(Int(py=info["forward_matvec"])),
+        gradient_matvec=_cvt_grad(Int(py=info["gradient_matvec"])),
+        fused_gradient_matvec=_cvt_fused(Int(py=info["fused_gradient_matvec"])),
+        fused_ls_os_gradient_matvec=_cvt_lsos(Int(py=info["fused_ls_os_gradient_matvec"])),
+        fused_3param_gradient_matvec=_cvt_3p(Int(py=info["fused_3param_gradient_matvec"])),
+        extract_diagonal=_cvt_diag(Int(py=info["extract_diagonal"])),
+        update_params=_cvt_upd(Int(py=info["update_params"])),
+        update_noise=_cvt_unoise(Int(py=info["update_noise"])),
+        get_noise=_cvt_getf(Int(py=info["get_noise"])),
+        get_diagonal_value=_cvt_getf(Int(py=info["get_diagonal_value"])),
         cross_matvec=get_noop_cross(),
         extract_diagonal_test=get_noop_diagtest(),
         has_prediction=False,
         kronecker_forward_matvec=get_noop_kron_fwd(),
         kronecker_gradient_matvec=get_noop_kron_grad(),
         has_kronecker=False,
-        mixed_forward_matvec=_cvt_mixed_fwd(Int(info["mixed_forward_matvec"].__int__())),
-        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(info["mixed_fused_gradient_matvec"].__int__())),
-        mixed_cross_matvec=_cvt_mixed_cross(Int(info["mixed_cross_matvec"].__int__())),
-        mixed_extract_diagonal=_cvt_mixed_diag(Int(info["mixed_extract_diagonal"].__int__())),
-        mixed_materialize=_cvt_mixed_mat(Int(info["mixed_materialize"].__int__())),
+        mixed_forward_matvec=_cvt_mixed_fwd(Int(py=info["mixed_forward_matvec"])),
+        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(py=info["mixed_fused_gradient_matvec"])),
+        mixed_cross_matvec=_cvt_mixed_cross(Int(py=info["mixed_cross_matvec"])),
+        mixed_extract_diagonal=_cvt_mixed_diag(Int(py=info["mixed_extract_diagonal"])),
+        mixed_materialize=_cvt_mixed_mat(Int(py=info["mixed_materialize"])),
         has_mixed=True,
     )
 
@@ -900,7 +900,7 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     ctx.synchronize()
     for v in range(num_cat_vars):
         for i in range(n_test):
-            cat_test_host.unsafe_ptr()[v * n_test + i] = Int32(Int(cat_test_c[i][v].__int__()))
+            cat_test_host.unsafe_ptr()[v * n_test + i] = Int32(Int(py=cat_test_c[i][v]))
     var cat_test_device = ctx.enqueue_create_buffer[DType.int32](max(n_test * num_cat_vars, 1))
     ctx.enqueue_copy(cat_test_device, cat_test_host)
     ctx.synchronize()
@@ -950,7 +950,7 @@ fn sample_multi_output_mixed_pathwise_python(py_self: PythonObject, args: Python
     return out
 
 
-fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Train mixed continuous+categorical multi-output GP."""
     if len(args) < 24 or len(args) > 27:
         raise Error("train_multi_output_mixed() expects 24 to 27 positional arguments")
@@ -963,7 +963,7 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
     var noise_per_task_np = args[3]
     var init_outputscale = py_to_f32(args[4])
     var mean_per_task_np = args[5]
-    var num_tasks = Int(args[6].__int__())
+    var num_tasks = Int(py=args[6])
     var cat_data_np = args[7]
     var cat_specs_py = args[8]
     var cat_params_np = args[9]
@@ -979,23 +979,23 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
     var method_int = 0
     var early_stop_patience = 15
     var early_stop_tol = Float32(1e-4)
-    max_iterations = Int(args[10].__int__())
+    max_iterations = Int(py=args[10])
     learning_rate = py_to_f32(args[11])
-    task_rank = Int(args[12].__int__())
-    verbose = Bool(args[13].__bool__())
-    num_probes = Int(args[14].__int__())
-    max_cg_iter = Int(args[15].__int__())
+    task_rank = Int(py=args[12])
+    verbose = Bool(py=args[13])
+    num_probes = Int(py=args[14])
+    max_cg_iter = Int(py=args[15])
     cg_tol = py_to_f32(args[16])
-    precond_rank = Int(args[17].__int__())
-    var precond_method = Int(args[18].__int__())
+    precond_rank = Int(py=args[17])
+    var precond_method = Int(py=args[18])
     var precond_rebuild_threshold = py_to_f32(args[19])
-    method_int = Int(args[20].__int__())
-    var max_tridiag_iter = Int(args[21].__int__())
-    early_stop_patience = Int(args[22].__int__())
+    method_int = Int(py=args[20])
+    var max_tridiag_iter = Int(py=args[21])
+    early_stop_patience = Int(py=args[22])
     early_stop_tol = py_to_f32(args[23])
     var use_cosine_lr = False
     if len(args) >= 25:
-        use_cosine_lr = Bool(args[24].__bool__())
+        use_cosine_lr = Bool(py=args[24])
     var progress_callback: PythonObject = None
     var progress_interval = 1
     var progress_enabled = False
@@ -1003,22 +1003,22 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
         progress_callback = args[25]
         progress_enabled = True
     if len(args) > 26:
-        progress_interval = Int(args[26].__int__())
+        progress_interval = Int(py=args[26])
 
     if method_int == 2:
         raise Error("method int 2 is not a public MojoGP training route")
     var use_materialized = method_int == 1
 
     var T = num_tasks
-    var n = Int(Y_np.shape[0])
-    var num_cat_vars = Int(cat_data_np.shape[1])
+    var n = Int(py=Y_np.shape[0])
+    var num_cat_vars = Int(py=cat_data_np.shape[1])
     var ctx = DeviceContext()
 
     var levels_list = List[Int]()
     var ktypes_list = List[Int]()
     for v in range(num_cat_vars):
         var spec = cat_specs_py[v]
-        var levels = Int(spec["levels"].__int__())
+        var levels = Int(py=spec["levels"])
         var ktype_str = String(spec["kernel_type"])
         var ktype = CAT_KERNEL_GD
         if ktype_str == "gd":
@@ -1042,7 +1042,7 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
     ctx.synchronize()
     for v in range(num_cat_vars):
         for i in range(n):
-            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(cat_data_c[i][v].__int__()))
+            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(py=cat_data_c[i][v]))
     cat_state.upload_categorical_data(cat_data_host)
 
     var cat_params_c = np.ascontiguousarray(cat_params_np, dtype=np.float32).flatten()
@@ -1053,13 +1053,13 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
     if total_cat_params > 0:
         cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_lsos = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n_prov = Int(py=info["n"])
+    var num_gp = Int(py=info["num_gradient_params"])
+    var sup_fused = Bool(py=info["supports_fused_gradient"])
+    var sup_lsos = Bool(py=info["supports_fused_ls_os"])
+    var sup_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
 
     var base_provider = ErasedJITProvider(
         provider_ptr=provider_ptr, ctx=ctx, n=n_prov,
@@ -1068,27 +1068,27 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
         supports_fused_gradient=sup_fused,
         supports_fused_ls_os=sup_lsos,
         supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
+        forward_matvec=_cvt_fwd(Int(py=info["forward_matvec"])),
+        gradient_matvec=_cvt_grad(Int(py=info["gradient_matvec"])),
+        fused_gradient_matvec=_cvt_fused(Int(py=info["fused_gradient_matvec"])),
+        fused_ls_os_gradient_matvec=_cvt_lsos(Int(py=info["fused_ls_os_gradient_matvec"])),
+        fused_3param_gradient_matvec=_cvt_3p(Int(py=info["fused_3param_gradient_matvec"])),
+        extract_diagonal=_cvt_diag(Int(py=info["extract_diagonal"])),
+        update_params=_cvt_upd(Int(py=info["update_params"])),
+        update_noise=_cvt_unoise(Int(py=info["update_noise"])),
+        get_noise=_cvt_getf(Int(py=info["get_noise"])),
+        get_diagonal_value=_cvt_getf(Int(py=info["get_diagonal_value"])),
         cross_matvec=get_noop_cross(),
         extract_diagonal_test=get_noop_diagtest(),
         has_prediction=False,
         kronecker_forward_matvec=get_noop_kron_fwd(),
         kronecker_gradient_matvec=get_noop_kron_grad(),
         has_kronecker=False,
-        mixed_forward_matvec=_cvt_mixed_fwd(Int(info["mixed_forward_matvec"].__int__())),
-        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(info["mixed_fused_gradient_matvec"].__int__())),
-        mixed_cross_matvec=_cvt_mixed_cross(Int(info["mixed_cross_matvec"].__int__())),
-        mixed_extract_diagonal=_cvt_mixed_diag(Int(info["mixed_extract_diagonal"].__int__())),
-        mixed_materialize=_cvt_mixed_mat(Int(info["mixed_materialize"].__int__())),
+        mixed_forward_matvec=_cvt_mixed_fwd(Int(py=info["mixed_forward_matvec"])),
+        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(py=info["mixed_fused_gradient_matvec"])),
+        mixed_cross_matvec=_cvt_mixed_cross(Int(py=info["mixed_cross_matvec"])),
+        mixed_extract_diagonal=_cvt_mixed_diag(Int(py=info["mixed_extract_diagonal"])),
+        mixed_materialize=_cvt_mixed_mat(Int(py=info["mixed_materialize"])),
         has_mixed=True,
     )
 
@@ -1176,6 +1176,11 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
         cg_history.append(result.cg_iterations_history[i])
     out["cg_iterations_history"] = cg_history
 
+    var iter_times_list = Python.list()
+    for i in range(len(result.iter_times_ns)):
+        iter_times_list.append(Float64(result.iter_times_ns[i]) / 1e6)
+    out["iter_times_ms"] = iter_times_list
+
     var nll_list = Python.list()
     for i in range(len(result.nll_history)):
         nll_list.append(Float64(result.nll_history[i]))
@@ -1222,7 +1227,7 @@ fn train_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) ra
     return out
 
 
-fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
+def predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) raises -> PythonObject:
     """Predict with a trained mixed multi-output GP."""
     var np = Python.import_module("numpy")
 
@@ -1246,17 +1251,17 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
     var method_int = 0
     var args_len = len(args)
     if args_len > 11:
-        variance_method = Int(args[11].__int__())
+        variance_method = Int(py=args[11])
     if args_len > 12:
-        max_cg_iter = Int(args[12].__int__())
+        max_cg_iter = Int(py=args[12])
     if args_len > 13:
         cg_tol = py_to_f32(args[13])
     if args_len > 14:
-        precond_rank = Int(args[14].__int__())
+        precond_rank = Int(py=args[14])
     if args_len > 15:
-        lanczos_rank = Int(args[15].__int__())
+        lanczos_rank = Int(py=args[15])
     if args_len > 16:
-        method_int = Int(args[16].__int__())
+        method_int = Int(py=args[16])
 
     if method_int == 2:
         raise Error("method int 2 is not a public MojoGP training route")
@@ -1265,11 +1270,11 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
         lanczos_rank, True, use_materialized, _info_bool(info, "is_ard"),
     )
 
-    var n = Int(alpha_rotated_np.shape[0])
-    var T = Int(alpha_rotated_np.shape[1])
-    var n_test = Int(x_test_np.shape[0])
-    var dim = Int(x_test_np.shape[1])
-    var num_cat_vars = Int(cat_train_np.shape[1])
+    var n = Int(py=alpha_rotated_np.shape[0])
+    var T = Int(py=alpha_rotated_np.shape[1])
+    var n_test = Int(py=x_test_np.shape[0])
+    var dim = Int(py=x_test_np.shape[1])
+    var num_cat_vars = Int(py=cat_train_np.shape[1])
     var can_compute_variance = variance_method != PREDICT_MEAN_ONLY
     var ctx = DeviceContext()
 
@@ -1277,7 +1282,7 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
     var ktypes_list = List[Int]()
     for v in range(num_cat_vars):
         var spec = cat_specs_py[v]
-        var levels = Int(spec["levels"].__int__())
+        var levels = Int(py=spec["levels"])
         var ktype_str = String(spec["kernel_type"])
         var ktype = CAT_KERNEL_GD
         if ktype_str == "gd":
@@ -1301,7 +1306,7 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
     ctx.synchronize()
     for v in range(num_cat_vars):
         for i in range(n):
-            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(cat_train_c[i][v].__int__()))
+            cat_data_host.unsafe_ptr()[v * n + i] = Int32(Int(py=cat_train_c[i][v]))
     cat_state.upload_categorical_data(cat_data_host)
 
     var cat_params_c = np.ascontiguousarray(cat_params_np, dtype=np.float32).flatten()
@@ -1312,13 +1317,13 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
     if total_cat_params > 0:
         cat_state.update_correlation_matrices(cat_params_host.unsafe_ptr())
 
-    var provider_ptr = Int(info["provider_ptr"].__int__())
-    var n_prov = Int(info["n"].__int__())
-    var num_gp = Int(info["num_gradient_params"].__int__())
-    var sup_fused = Bool(info["supports_fused_gradient"].__bool__())
-    var sup_lsos = Bool(info["supports_fused_ls_os"].__bool__())
-    var sup_3p = Bool(info["supports_fused_3param"].__bool__())
-    var x_ptr_addr = Int(info["x_ptr"].__int__())
+    var provider_ptr = Int(py=info["provider_ptr"])
+    var n_prov = Int(py=info["n"])
+    var num_gp = Int(py=info["num_gradient_params"])
+    var sup_fused = Bool(py=info["supports_fused_gradient"])
+    var sup_lsos = Bool(py=info["supports_fused_ls_os"])
+    var sup_3p = Bool(py=info["supports_fused_3param"])
+    var x_ptr_addr = Int(py=info["x_ptr"])
 
     var provider = ErasedJITProvider(
         provider_ptr=provider_ptr, ctx=ctx, n=n_prov,
@@ -1327,27 +1332,27 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
         supports_fused_gradient=sup_fused,
         supports_fused_ls_os=sup_lsos,
         supports_fused_3param=sup_3p,
-        forward_matvec=_cvt_fwd(Int(info["forward_matvec"].__int__())),
-        gradient_matvec=_cvt_grad(Int(info["gradient_matvec"].__int__())),
-        fused_gradient_matvec=_cvt_fused(Int(info["fused_gradient_matvec"].__int__())),
-        fused_ls_os_gradient_matvec=_cvt_lsos(Int(info["fused_ls_os_gradient_matvec"].__int__())),
-        fused_3param_gradient_matvec=_cvt_3p(Int(info["fused_3param_gradient_matvec"].__int__())),
-        extract_diagonal=_cvt_diag(Int(info["extract_diagonal"].__int__())),
-        update_params=_cvt_upd(Int(info["update_params"].__int__())),
-        update_noise=_cvt_unoise(Int(info["update_noise"].__int__())),
-        get_noise=_cvt_getf(Int(info["get_noise"].__int__())),
-        get_diagonal_value=_cvt_getf(Int(info["get_diagonal_value"].__int__())),
+        forward_matvec=_cvt_fwd(Int(py=info["forward_matvec"])),
+        gradient_matvec=_cvt_grad(Int(py=info["gradient_matvec"])),
+        fused_gradient_matvec=_cvt_fused(Int(py=info["fused_gradient_matvec"])),
+        fused_ls_os_gradient_matvec=_cvt_lsos(Int(py=info["fused_ls_os_gradient_matvec"])),
+        fused_3param_gradient_matvec=_cvt_3p(Int(py=info["fused_3param_gradient_matvec"])),
+        extract_diagonal=_cvt_diag(Int(py=info["extract_diagonal"])),
+        update_params=_cvt_upd(Int(py=info["update_params"])),
+        update_noise=_cvt_unoise(Int(py=info["update_noise"])),
+        get_noise=_cvt_getf(Int(py=info["get_noise"])),
+        get_diagonal_value=_cvt_getf(Int(py=info["get_diagonal_value"])),
         cross_matvec=get_noop_cross(),
         extract_diagonal_test=get_noop_diagtest(),
         has_prediction=False,
         kronecker_forward_matvec=get_noop_kron_fwd(),
         kronecker_gradient_matvec=get_noop_kron_grad(),
         has_kronecker=False,
-        mixed_forward_matvec=_cvt_mixed_fwd(Int(info["mixed_forward_matvec"].__int__())),
-        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(info["mixed_fused_gradient_matvec"].__int__())),
-        mixed_cross_matvec=_cvt_mixed_cross(Int(info["mixed_cross_matvec"].__int__())),
-        mixed_extract_diagonal=_cvt_mixed_diag(Int(info["mixed_extract_diagonal"].__int__())),
-        mixed_materialize=_cvt_mixed_mat(Int(info["mixed_materialize"].__int__())),
+        mixed_forward_matvec=_cvt_mixed_fwd(Int(py=info["mixed_forward_matvec"])),
+        mixed_fused_gradient_matvec=_cvt_mixed_fused_grad(Int(py=info["mixed_fused_gradient_matvec"])),
+        mixed_cross_matvec=_cvt_mixed_cross(Int(py=info["mixed_cross_matvec"])),
+        mixed_extract_diagonal=_cvt_mixed_diag(Int(py=info["mixed_extract_diagonal"])),
+        mixed_materialize=_cvt_mixed_mat(Int(py=info["mixed_materialize"])),
         has_mixed=True,
     )
 
@@ -1371,7 +1376,7 @@ fn predict_multi_output_mixed_python(py_self: PythonObject, args: PythonObject) 
     ctx.synchronize()
     for v in range(num_cat_vars):
         for i in range(n_test):
-            cat_test_host.unsafe_ptr()[v * n_test + i] = Int32(Int(cat_test_c[i][v].__int__()))
+            cat_test_host.unsafe_ptr()[v * n_test + i] = Int32(Int(py=cat_test_c[i][v]))
     var cat_test_device = ctx.enqueue_create_buffer[DType.int32](n_test * num_cat_vars)
     ctx.enqueue_copy(cat_test_device, cat_test_host)
     ctx.synchronize()

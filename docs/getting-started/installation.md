@@ -7,11 +7,7 @@ supports Python 3.10 and 3.11.
 git clone https://github.com/caspbian/mojogp.git
 cd mojogp
 pip install -e .
-mojo build mojogp/kernels/jit/jit_engine_bindings.mojo \
-  --emit shared-lib \
-  -I mojogp/ \
-  -o mojogp_jit_engine.so \
-  --target-accelerator sm_89
+task build GPU_TARGET=sm_89
 ```
 
 After package publication, the base `mojogp` package installs the Python API
@@ -41,8 +37,8 @@ accepted.
 Additional candidate package targets are listed on the accelerator target page.
 
 The base package and accelerator packages are version-locked. For example,
-`mojogp==0.26.6.0` must be installed with `mojogp-cuda-sm89==0.26.6.0`. The
-current release pins Mojo `0.25.7.0` and MAX `25.7.0` because generated Mojo
+`mojogp==VERSION` must be installed with `mojogp-cuda-sm89==VERSION`. The
+package metadata pins Mojo `1.0.0b2` and MAX `26.4.0` because generated Mojo
 code is version-sensitive.
 
 Minimum runtime dependencies are Python 3.10 or 3.11, NumPy, SymPy, tqdm,
@@ -70,9 +66,12 @@ pip install -e ".[docs]"
 
 ## Native Mojo Kernels
 
-For source builds, MojoGP loads the repository-local `mojogp_jit_engine.so`
-compiled by the `mojo build` command above. After package publication, MojoGP
-can also load a prebuilt JIT engine from the matching accelerator package.
+For source builds, MojoGP loads the repository-local split engine set compiled
+by `task build`. The core module is `mojogp_jit_engine.so`; route-specific
+siblings such as `mojogp_jit_engine_prediction.so` and
+`mojogp_jit_engine_lmc.so` must be present in the same directory. After package
+publication, MojoGP can also load a prebuilt split engine set from the matching
+accelerator package.
 
 Set `GPU_TARGET` before running only if you need to force a specific accelerator
 target:

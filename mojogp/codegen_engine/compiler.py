@@ -16,13 +16,13 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from mojogp.compiler import _find_mojo_binary_and_env
+from mojogp.compiler import _find_mojo_binary_and_env, get_mojo_toolchain_identity
 
 from . import generate_module, generate_fn_ptr_module
 from .schedule import ScheduleConfig
 
 
-DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "mojogp" / "jit_kernels" / "v3"
+DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "mojogp" / "jit_kernels" / "v4"
 
 
 def _effective_gpu_target(gpu_target: Optional[str]) -> str:
@@ -102,6 +102,7 @@ def compile_kernel(
     cache_key = "\n".join(
         [
             source,
+            get_mojo_toolchain_identity(),
             mojo_bin,
             mojo_env.get("MODULAR_MOJO_MAX_IMPORT_PATH", ""),
             mojo_env.get("MODULAR_MOJO_MAX_COMPILERRT_PATH", ""),
@@ -190,6 +191,7 @@ def compile_kernel_from_source(
     cache_key = "\n".join(
         [
             source,
+            get_mojo_toolchain_identity(),
             mojo_bin,
             mojo_env.get("MODULAR_MOJO_MAX_IMPORT_PATH", ""),
             mojo_env.get("MODULAR_MOJO_MAX_COMPILERRT_PATH", ""),
